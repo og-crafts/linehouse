@@ -6,6 +6,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { call, out, type TermMsg } from '../core/api'
 import { cleanPaste, pasteRisk } from '../core/text'
+import { hits, readRules } from '../core/extra'
 import { ui, type Prefs } from './state'
 import { themeOf } from './themes'
 
@@ -65,11 +66,29 @@ export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0 }: { src:
       return true
     })
     const el = box.current!
+    // Colours finished lines only: a line still being written may change.
+    const rules = readRules(prefs.highlights).rules
+    let seen = 0
+    const marks: { dispose(): void }[] = []
+    if (rules.length) subs.push(t.onWriteParsed(() => {
+      const b = t.buffer.active
+      if (b.type !== 'normal') return
+      const end = b.baseY + b.cursorY
+      if (seen > end) seen = end
+      for (let y = Math.max(seen, end - 500); y < end; y++) {
+        const line = b.getLine(y)?.translateToString(true) ?? ''
+        for (const h of hits(line, rules)) { const m = t.registerMarker(y - end); if (!m) continue; const d = t.registerDecoration({ marker: m, x: h.x, width: h.n, foregroundColor: h.color }); if (d) marks.push(d); marks.push(m) }
+      }
+      seen = end
+      while (marks.length > 2000) marks.shift()!.dispose()
+    }))
+    const menu = (e: MouseEvent) => { if (!prefs.rightClickPaste) return; e.preventDefault(); if (t.hasSelection()) { void navigator.clipboard.writeText(t.getSelection()); t.clearSelection() } else void navigator.clipboard.readText().then(doPaste).catch(() => ui.notify('The clipboard could not be read.')) }
+    el.addEventListener('contextmenu', menu)
     const pasted = (e: ClipboardEvent) => { e.preventDefault(); e.stopPropagation(); void doPaste(e.clipboardData?.getData('text/plain') ?? '') }
     el.addEventListener('paste', pasted, true)
     const ro = new ResizeObserver(() => { if (!live.current.fixed && el.clientWidth > 20 && el.clientHeight > 20) f.fit() })
     ro.observe(el)
-    return () => { gone = true; clearTimeout(idle); ro.disconnect(); el.removeEventListener('paste', pasted, true); subs.forEach((x) => x.dispose()); if (id.current) void call('term_close', { id: id.current }).catch(() => {}); id.current = undefined; t.dispose() }
+    return () => { gone = true; clearTimeout(idle); ro.disconnect(); el.removeEventListener('paste', pasted, true); el.removeEventListener('contextmenu', menu); marks.forEach((m) => m.dispose()); subs.forEach((x) => x.dispose()); if (id.current) void call('term_close', { id: id.current }).catch(() => {}); id.current = undefined; t.dispose() }
     // A new epoch is a new connection.
   }, [epoch])
   useEffect(() => { const t = term.current; if (!t) return; t.options.theme = themeOf(prefs); t.options.fontSize = prefs.fontSize; t.options.fontFamily = prefs.font; t.options.screenReaderMode = prefs.screenReader; if (!live.current.fixed) fit.current?.fit() }, [prefs])

@@ -1,8 +1,8 @@
 //! Terminals over plain sockets and serial lines. Telnet, Rlogin and raw TCP are unencrypted: the UI says so.
-use crate::{err, model::{Kind, Session}, term::{pair, Cmd, Out, Sink, Term}, Result};
+use crate::{err, ssh::Conn, model::{Kind, Session}, term::{pair, Cmd, Out, Sink, Term}, Result};
 use bytes::Bytes;
-use std::{io::{Read, Write}, time::Duration};
-use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
+use std::{io::{Read, Write}, sync::Arc, time::Duration};
+use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt}, net::TcpStream};
 
 const IAC: u8 = 255; const DONT: u8 = 254; const DO: u8 = 253; const WONT: u8 = 252; const WILL: u8 = 251; const SB: u8 = 250; const SE: u8 = 240;
 const BINARY: u8 = 0; const ECHO: u8 = 1; const SGA: u8 = 3; const TTYPE: u8 = 24; const NAWS: u8 = 31;
@@ -47,11 +47,16 @@ impl Telnet {
         v
     }
 }
-pub async fn open(s: &Session, cols: u16, rows: u16, sink: Sink) -> Result<Term> {
+/// `via` is an SSH connection to go through (the session's jump host).
+pub async fn open(s: &Session, via: Option<Arc<Conn>>, cols: u16, rows: u16, sink: Sink) -> Result<Term> {
     if s.kind == Kind::Serial { return serial(s, sink); }
-    let tcp = tcp(&s.host, s.port, &s.proxy).await?;
-    let _ = tcp.set_nodelay(true);
-    let (mut r, mut w) = tcp.into_split();
+    match &via {
+        Some(c) => { let ch = c.h.channel_open_direct_tcpip(s.host.clone(), s.port as u32, "127.0.0.1", 0).await?; start(s, ch.into_stream(), via.clone(), cols, rows, sink).await }
+        None => { let t = tcp(&s.host, s.port, &s.proxy).await?; let _ = t.set_nodelay(true); start(s, t, None, cols, rows, sink).await }
+    }
+}
+async fn start<S: AsyncRead + AsyncWrite + Send + 'static>(s: &Session, io: S, via: Option<Arc<Conn>>, cols: u16, rows: u16, sink: Sink) -> Result<Term> {
+    let (mut r, mut w) = tokio::io::split(io);
     let (term, out, mut rx) = pair(sink);
     let kind = s.kind;
     if kind == Kind::Rlogin {
@@ -80,6 +85,7 @@ pub async fn open(s: &Session, cols: u16, rows: u16, sink: Sink) -> Result<Term>
             }
         };
         out.exit(why);
+        drop(via);
     });
     Ok(term)
 }
@@ -156,7 +162,7 @@ fn read_serial(rd: &mut dyn Read, out: &Out, rt: &tokio::runtime::Handle, stop: 
 mod tests {
     use super::*;
     use crate::term::Event;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
     #[test]
     fn telnet_filter() {
         let mut t = Telnet::new(80, 255);
@@ -176,7 +182,7 @@ mod tests {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(); let port = l.local_addr().unwrap().port();
         tokio::spawn(async move { loop { let (mut s, _) = l.accept().await.unwrap(); tokio::spawn(async move { let mut b = [0; 200]; let n = s.read(&mut b).await.unwrap(); let _ = s.write_all(&[&[0u8][..], b"got:", &b[..n]].concat()).await; }); } });
         let (sink, g) = catch();
-        let _t = open(&Session { kind: Kind::Rlogin, host: "127.0.0.1".into(), port, user: "bob".into(), ..Default::default() }, 80, 24, sink).await.unwrap();
+        let _t = open(&Session { kind: Kind::Rlogin, host: "127.0.0.1".into(), port, user: "bob".into(), ..Default::default() }, None, 80, 24, sink).await.unwrap();
         for _ in 0..50 { tokio::time::sleep(Duration::from_millis(20)).await; if g.lock().unwrap().1.is_some() { break } }
         let s = String::from_utf8_lossy(&g.lock().unwrap().0).to_string();
         assert!(s.starts_with("got:\0") && s.contains("\0bob\0xterm-256color/38400\0"), "{s:?}");
@@ -195,7 +201,7 @@ mod tests {
         let p = portable_pty::native_pty_system().openpty(Default::default()).unwrap();
         let name = p.master.tty_name().unwrap().display().to_string();
         let (sink, g) = catch();
-        let t = open(&Session { kind: Kind::Serial, host: name, baud: 9600, serial: "8N1".into(), ..Default::default() }, 80, 24, sink).await.unwrap();
+        let t = open(&Session { kind: Kind::Serial, host: name, baud: 9600, serial: "8N1".into(), ..Default::default() }, None, 80, 24, sink).await.unwrap();
         let mut w = p.master.take_writer().unwrap(); w.write_all(b"hello").unwrap(); w.flush().unwrap();
         let mut r = p.master.try_clone_reader().unwrap();
         t.write("ping").await;
