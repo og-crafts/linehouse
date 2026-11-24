@@ -20,7 +20,7 @@ pub fn shells() -> Vec<(String, String)> {
         if let Ok(s) = std::env::var("SHELL") { v.push(("Default shell".into(), s)); }
         if let Ok(t) = std::fs::read_to_string("/etc/shells") {
             for l in t.lines().map(str::trim).filter(|l| l.starts_with('/')) {
-                if std::path::Path::new(l).is_file() && !v.iter().any(|(_, c)| c == l) { v.push((l.rsplit('/').next().unwrap_or(l).into(), l.into())); }
+                if std::path::Path::new(l).is_file() && !v.iter().any(|(n, c)| c == l || n == l.rsplit('/').next().unwrap_or(l)) { v.push((l.rsplit('/').next().unwrap_or(l).into(), l.into())); }
             }
         }
     }

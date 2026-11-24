@@ -6,7 +6,7 @@ import { fillSnippet, matches, parseTarget, RETRY, snippetVars } from '../core/t
 import { About, AskView, BoxView, Modal, ready, SessionForm, type Box } from './Dialogs'
 import { restartTunnels, running, startTunnel, stopTunnel } from '../core/tunnels'
 import { Files } from './Files'
-import { PREFS, readPrefs, ui, type Prefs } from './state'
+import { keepFocus, PREFS, readPrefs, ui, type Prefs } from './state'
 import { TmuxView } from './TmuxView'
 import { XTerm, type Source } from './XTerm'
 
@@ -69,7 +69,7 @@ export function App() {
         <div className="locals"><h3>This computer</h3>{shells.map(([n, c]) => <button key={c} onClick={() => openLocal(c, n)}>{n}</button>)}</div>
       </aside>
       <main>
-        <div className="tabs"><div role="tablist" aria-label="Terminals" className="tabList">{tabs.map((t) => <span key={t.id} className={t.id === cur ? 'tab on' : 'tab'}><button role="tab" aria-selected={t.id === cur} onClick={() => setCur(t.id)}>{items[t.at]?.title ?? 'Terminal'}</button><button className="icon" aria-label={`Close ${items[t.at]?.title ?? 'tab'}`} onClick={() => leaves(t.tree).forEach(closeLeaf)}>×</button></span>)}</div>
+        <div className="tabs" onMouseDown={keepFocus}><div role="tablist" aria-label="Terminals" className="tabList">{tabs.map((t) => <span key={t.id} className={t.id === cur ? 'tab on' : 'tab'}><button role="tab" aria-selected={t.id === cur} onClick={() => setCur(t.id)}>{items[t.at]?.title ?? 'Terminal'}</button><button className="icon" aria-label={`Close ${items[t.at]?.title ?? 'tab'}`} onClick={() => leaves(t.tree).forEach(closeLeaf)}>×</button></span>)}</div>
           <button className="icon" aria-label="New local shell" onClick={() => openLocal()}>+</button><span className="grow" />
           {tab && <><button onClick={() => doSplit('row')}>Split right</button><button onClick={() => doSplit('col')}>Split down</button><button aria-pressed={multi} className={multi ? 'warn' : ''} onClick={() => void toggleMulti()}>Type to all</button>{focus?.session && <><button aria-pressed={side === 'files'} onClick={() => setSide(side === 'files' ? '' : 'files')}>Files</button><button aria-pressed={side === 'tunnels'} onClick={() => setSide(side === 'tunnels' ? '' : 'tunnels')}>Tunnels</button></>}</>}</div>
         {multi && tab && <p className="multi" role="status">Typing to {leaves(tab.tree).length} terminals: {leaves(tab.tree).map((i) => items[i]?.title).join(', ')}</p>}

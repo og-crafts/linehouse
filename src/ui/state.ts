@@ -1,3 +1,4 @@
+import type React from 'react'
 import { call } from '../core/api'
 export interface Prefs { theme: 'harbor' | 'dawn'; font: string; fontSize: number; scrollback: number; pasteWarn: boolean; copyOnSelect: boolean; screenReader: boolean }
 export const PREFS: Prefs = { theme: 'harbor', font: '"JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace', fontSize: 14, scrollback: 10000, pasteWarn: true, copyOnSelect: false, screenReader: false }
@@ -14,3 +15,5 @@ export const ui = {
   notify: (_m: string) => {},
   link: async (u: string) => { if (await ui.confirm('Open this link?', u, 'Open')) await call('open_link', { url: u }).catch((e) => ui.notify(String(e))) },
 }
+/** Clicking a toolbar button must not take the keyboard away from the terminal. */
+export const keepFocus = (e: React.MouseEvent) => { if (document.activeElement?.closest('.xterm')) e.preventDefault() }

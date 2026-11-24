@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { call, channel, type Action, type TEvent, type TNode, type TWindow } from '../core/api'
 import { XTerm, type Source } from './XTerm'
-import { ui, type Prefs } from './state'
+import { keepFocus, ui, type Prefs } from './state'
 
 const panes = (n: TNode): number[] => (n.t === 'pane' ? [n.id] : n.kids.flatMap(panes))
 /** A tmux session: its windows as tabs, its panes as splits. The server decides the layout; we ask it to change. */
@@ -31,7 +31,7 @@ export function TmuxView({ conn, name, prefs, active, onExit, broadcast }: { con
     : <div key={panes(n).join()} className={`tm ${n.t}`}>{n.kids.map(draw)}</div>
   return (
     <div className="tmux">
-      <div className="subtabs" role="tablist" aria-label={`tmux windows in ${name}`}>
+      <div className="subtabs" onMouseDown={keepFocus} role="tablist" aria-label={`tmux windows in ${name}`}>
         {wins.map((w) => <button key={w.id} role="tab" aria-selected={w === win} className={w === win ? 'on' : ''} onClick={() => act({ t: 'selectWindow', window: w.id })} onDoubleClick={async () => { const v = await ui.prompt('Rename window', 'Name', w.name); if (v) act({ t: 'renameWindow', window: w.id, name: v }) }}>{w.name}</button>)}
         <button className="icon" aria-label="New tmux window" onClick={() => act({ t: 'newWindow' })}>+</button>
         <span className="grow" /><span className="muted">tmux: {name}</span>
