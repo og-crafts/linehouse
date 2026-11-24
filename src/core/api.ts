@@ -1,0 +1,40 @@
+import { Channel, invoke } from '@tauri-apps/api/core'
+export interface TunnelDef { id: string; kind: 'local' | 'remote' | 'dynamic'; bind: string; bindPort: number; toHost: string; toPort: number; autoStart: boolean }
+export interface Session { id: string; name: string; folder: string; tags: string[]; color: string; production: boolean; kind: 'ssh' | 'local'; host: string; port: number; user: string; keyPath: string; useAgent: boolean; agentForward: boolean; jump: string | null; startCommand: string; tmux: 'auto' | 'always' | 'off'; tmuxSession: string; shell: string; passwordId: string | null; passphraseId: string | null; tunnels: TunnelDef[] }
+export const blank = (): Session => ({ id: '', name: '', folder: '', tags: [], color: '', production: false, kind: 'ssh', host: '', port: 22, user: '', keyPath: '', useAgent: true, agentForward: false, jump: null, startCommand: '', tmux: 'auto', tmuxSession: 'outreach', shell: '', passwordId: null, passphraseId: null, tunnels: [] })
+export interface Probe { version: string; native: boolean; sessions: { name: string; windows: number; attached: number }[] }
+export interface Entry { name: string; dir: boolean; link: boolean; size: number; modified: number; mode: number }
+export interface Stamp { size: number; modified: number }
+export type TNode = { t: 'pane'; id: number; w: number; h: number } | { t: 'row' | 'col'; w: number; h: number; kids: TNode[] }
+export interface TWindow { id: number; name: string; active: boolean; zoomed: boolean; activePane: number; layout: TNode }
+export type TEvent = { t: 'windows'; session: string; windows: TWindow[] } | { t: 'exit'; why: string; lost: boolean }
+export type Action = { t: 'split'; pane: number; down: boolean } | { t: 'newWindow' } | { t: 'killPane'; pane: number } | { t: 'killWindow'; window: number } | { t: 'selectPane'; pane: number } | { t: 'selectWindow'; window: number } | { t: 'zoom'; pane: number } | { t: 'resizePane'; pane: number; w: number; h: number } | { t: 'renameWindow'; window: number; name: string } | { t: 'killSession' } | { t: 'detach' }
+export type Ask = { id: string; t: 'host'; host: string; port: number; kind: string; fingerprint: string } | { id: string; t: 'secret'; title: string; prompt: string; echo: boolean }
+export type TermMsg = { k: 'data' | 'reset'; b: Uint8Array } | { k: 'exit'; why: string }
+export function decode(raw: ArrayBuffer | number[]): TermMsg {
+  const u = raw instanceof ArrayBuffer ? new Uint8Array(raw) : Uint8Array.from(raw)
+  return u[0] === 2 ? { k: 'exit', why: new TextDecoder().decode(u.subarray(1)) } : { k: u[0] === 1 ? 'reset' : 'data', b: u.subarray(1) }
+}
+export const call = <T = void>(cmd: string, args: Record<string, unknown> = {}) => invoke<T>(cmd, args)
+export function out(on: (m: TermMsg) => void) { const c = new Channel<ArrayBuffer | number[]>(); c.onmessage = (m) => on(decode(m)); return c }
+export function channel<T>(on: (m: T) => void) { const c = new Channel<T>(); c.onmessage = on; return c }
+
+/** One connection per session, shared by its terminals, files and tunnels; closed when the last user leaves. */
+type Held = { p: Promise<{ conn: string; tmux: Probe | null }>; n: number }
+const held = new Map<string, Held>()
+export function hold(session: string) {
+  let h = held.get(session)
+  if (!h) { h = { n: 0, p: call<{ conn: string; tmux: Probe | null }>('connect', { id: session }) }; const mine = h; held.set(session, h); h.p.catch(() => { if (held.get(session) === mine) held.delete(session) }) }
+  h.n++
+  return h.p
+}
+export function release(session: string) {
+  const h = held.get(session)
+  if (h && --h.n <= 0) { held.delete(session); void h.p.then((c) => call('disconnect', { conn: c.conn })).catch(() => {}) }
+}
+/** The connection died: the next hold() makes a new one. Only if it is still the one that died. */
+export async function drop(session: string, conn: string) {
+  const h = held.get(session)
+  if (h && (await h.p.catch(() => null))?.conn === conn && held.get(session) === h) held.delete(session)
+  void call('disconnect', { conn }).catch(() => {})
+}

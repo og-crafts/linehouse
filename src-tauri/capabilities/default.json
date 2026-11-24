@@ -1,0 +1,1 @@
+{ "identifier": "default", "description": "The main window: only OutReach's own commands.", "windows": ["main"], "permissions": ["core:default"] }

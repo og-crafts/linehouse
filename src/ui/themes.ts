@@ -1,0 +1,5 @@
+import type { ITheme } from '@xterm/xterm'
+import type { Prefs } from './state'
+const harbor: ITheme = { background: '#10201f', foreground: '#dbe7e2', cursor: '#f2b65a', cursorAccent: '#10201f', selectionBackground: '#2f5a56', black: '#1b302e', red: '#f07f70', green: '#8ccf8f', yellow: '#f2c46d', blue: '#79b8e8', magenta: '#d6a0dd', cyan: '#6fd0c4', white: '#dbe7e2', brightBlack: '#78918b', brightRed: '#ff9d90', brightGreen: '#aae3ab', brightYellow: '#ffd98f', brightBlue: '#9dcff5', brightMagenta: '#e7bced', brightCyan: '#93e5da', brightWhite: '#ffffff' }
+const dawn: ITheme = { background: '#fbfaf5', foreground: '#1e2f2d', cursor: '#b0590d', cursorAccent: '#fbfaf5', selectionBackground: '#cfe3de', black: '#1e2f2d', red: '#b3382a', green: '#2d6f35', yellow: '#865a00', blue: '#1c5f97', magenta: '#83408c', cyan: '#0d6b62', white: '#58706b', brightBlack: '#566b66', brightRed: '#9c2c20', brightGreen: '#245c2b', brightYellow: '#704b00', brightBlue: '#154f80', brightMagenta: '#6f3278', brightCyan: '#095850', brightWhite: '#10201f' }
+export const themeOf = (p: Prefs) => (p.theme === 'dawn' ? dawn : harbor)

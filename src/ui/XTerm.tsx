@@ -1,0 +1,86 @@
+import { useEffect, useRef, useState } from 'react'
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { SearchAddon } from '@xterm/addon-search'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { WebglAddon } from '@xterm/addon-webgl'
+import { call, out, type TermMsg } from '../core/api'
+import { cleanPaste, pasteRisk } from '../core/text'
+import { ui, type Prefs } from './state'
+import { themeOf } from './themes'
+
+/** What feeds the terminal. `open` returns the core's terminal id. */
+export interface Source {
+  open(cols: number, rows: number, ch: ReturnType<typeof out>): Promise<string>
+  onExit(why: string): void
+  onInput?(data: string): void
+  paste?(text: string): void
+  /** tmux decides the size of its panes. */
+  fixed?: { cols: number; rows: number }
+}
+const ACK = 64 * 1024
+export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0 }: { src: Source; prefs: Prefs; focused: boolean; onFocus(): void; label: string; epoch?: number }) {
+  const box = useRef<HTMLDivElement>(null), term = useRef<Terminal>(), fit = useRef<FitAddon>(), search = useRef<SearchAddon>(), id = useRef<string>()
+  const live = useRef(src); live.current = src
+  const [find, setFind] = useState<string | null>(null)
+  const doPaste = async (raw: string) => {
+    const t = cleanPaste(raw)
+    if (!t) return
+    if (pasteRisk(t) === 'lines' && prefs.pasteWarn && !(await ui.confirm(`Paste ${t.split('\n').length} lines?`, t.slice(0, 2000), 'Paste'))) return
+    if (live.current.paste) live.current.paste(t); else term.current?.paste(t)
+  }
+  useEffect(() => {
+    const t = new Terminal({ allowProposedApi: true, scrollback: prefs.scrollback, fontFamily: prefs.font, fontSize: prefs.fontSize, theme: themeOf(prefs), screenReaderMode: prefs.screenReader, macOptionIsMeta: true, linkHandler: { activate: (_e, u) => void ui.link(u) } })
+    term.current = t
+    const f = new FitAddon(), s = new SearchAddon(); fit.current = f; search.current = s
+    t.loadAddon(f); t.loadAddon(s); t.loadAddon(new WebLinksAddon((_e, u) => void ui.link(u)))
+    t.open(box.current!)
+    try { const g = new WebglAddon(); g.onContextLoss(() => g.dispose()); t.loadAddon(g) } catch { /* the DOM renderer is fine */ }
+    let gone = false, owed = 0
+    const ack = (n: number) => { owed += n; if (owed >= ACK || n === 0) { const k = owed; owed = 0; if (id.current && k) void call('term_ack', { id: id.current, n: k }).catch(() => {}) } }
+    let idle: ReturnType<typeof setTimeout> | undefined
+    const on = (m: TermMsg) => {
+      if (gone) return
+      if (m.k === 'exit') return live.current.onExit(m.why)
+      const n = m.k === 'data' ? m.b.length : 0
+      t.write(m.b, () => { if (n) { ack(n); clearTimeout(idle); idle = setTimeout(() => ack(0), 50) } })
+    }
+    if (!src.fixed) f.fit()
+    const size = src.fixed ?? { cols: t.cols, rows: t.rows }
+    t.resize(size.cols, size.rows)
+    live.current.open(t.cols, t.rows, out(on)).then((x) => { if (gone) void call('term_close', { id: x }); else { id.current = x; ack(0); if (!src.fixed && (t.cols !== size.cols || t.rows !== size.rows)) void call('term_resize', { id: x, cols: t.cols, rows: t.rows }) } }, (e) => { if (!gone) live.current.onExit(String(e)) })
+    const subs = [
+      t.onData((d) => { if (live.current.onInput) live.current.onInput(d); else if (id.current) void call('term_write', { id: id.current, data: d }).catch(() => {}) }),
+      t.onResize(({ cols, rows }) => { if (id.current && !live.current.fixed) void call('term_resize', { id: id.current, cols, rows }).catch(() => {}) }),
+      t.onSelectionChange(() => { if (prefs.copyOnSelect && t.hasSelection()) void navigator.clipboard.writeText(t.getSelection()).catch(() => {}) }),
+    ]
+    t.attachCustomKeyEventHandler((e) => {
+      const mod = e.metaKey || (e.ctrlKey && e.shiftKey)
+      if (e.type !== 'keydown' || !mod) return true
+      const k = e.key.toLowerCase()
+      if (k === 'c' && t.hasSelection()) { void navigator.clipboard.writeText(t.getSelection()); e.preventDefault(); return false }
+      if (k === 'v') { e.preventDefault(); void navigator.clipboard.readText().then(doPaste).catch(() => ui.notify('The clipboard could not be read.')); return false }
+      if (k === 'f') { e.preventDefault(); setFind(''); return false }
+      return true
+    })
+    const el = box.current!
+    const pasted = (e: ClipboardEvent) => { e.preventDefault(); e.stopPropagation(); void doPaste(e.clipboardData?.getData('text/plain') ?? '') }
+    el.addEventListener('paste', pasted, true)
+    const ro = new ResizeObserver(() => { if (!live.current.fixed && el.clientWidth > 20 && el.clientHeight > 20) f.fit() })
+    ro.observe(el)
+    return () => { gone = true; clearTimeout(idle); ro.disconnect(); el.removeEventListener('paste', pasted, true); subs.forEach((x) => x.dispose()); if (id.current) void call('term_close', { id: id.current }).catch(() => {}); id.current = undefined; t.dispose() }
+    // A new epoch is a new connection.
+  }, [epoch])
+  useEffect(() => { const t = term.current; if (!t) return; t.options.theme = themeOf(prefs); t.options.fontSize = prefs.fontSize; t.options.fontFamily = prefs.font; t.options.screenReaderMode = prefs.screenReader; if (!live.current.fixed) fit.current?.fit() }, [prefs])
+  useEffect(() => { if (src.fixed) term.current?.resize(src.fixed.cols, src.fixed.rows) }, [src.fixed?.cols, src.fixed?.rows])
+  useEffect(() => { if (focused) term.current?.focus() }, [focused, epoch])
+  return (
+    <div className={`xt${focused ? ' on' : ''}`} onMouseDown={onFocus} onFocus={onFocus} role="group" aria-label={label}>
+      <div ref={box} className="xtBox" />
+      {find !== null && <form className="find" onSubmit={(e) => { e.preventDefault(); search.current?.findPrevious(find) }}>
+        <input autoFocus aria-label="Find in terminal" value={find} onChange={(e) => { setFind(e.target.value); search.current?.findPrevious(e.target.value, { incremental: true }) }} onKeyDown={(e) => { if (e.key === 'Escape') { setFind(null); term.current?.focus() } if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); search.current?.findNext(find) } }} />
+        <button type="button" className="icon" aria-label="Close find" onClick={() => { setFind(null); term.current?.focus() }}>×</button>
+      </form>}
+    </div>
+  )
+}

@@ -1,0 +1,16 @@
+import { call } from '../core/api'
+export interface Prefs { theme: 'harbor' | 'dawn'; font: string; fontSize: number; scrollback: number; pasteWarn: boolean; copyOnSelect: boolean; screenReader: boolean }
+export const PREFS: Prefs = { theme: 'harbor', font: '"JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace', fontSize: 14, scrollback: 10000, pasteWarn: true, copyOnSelect: false, screenReader: false }
+export function readPrefs(v: unknown): Prefs {
+  const o = { ...PREFS }, x = (v ?? {}) as Record<string, unknown>
+  for (const k of Object.keys(PREFS) as (keyof Prefs)[]) if (typeof x[k] === typeof PREFS[k]) (o as Record<string, unknown>)[k] = x[k]
+  o.fontSize = Math.min(40, Math.max(8, o.fontSize)); o.scrollback = Math.min(200000, Math.max(0, Math.round(o.scrollback))); if (o.theme !== 'dawn') o.theme = 'harbor'
+  return o
+}
+/** Filled in by App: lets code outside React ask and tell. */
+export const ui = {
+  confirm: async (_title: string, _detail: string, _ok: string, _danger?: boolean): Promise<boolean> => false,
+  prompt: async (_title: string, _label: string, _value?: string, _hidden?: boolean): Promise<string | null> => null,
+  notify: (_m: string) => {},
+  link: async (u: string) => { if (await ui.confirm('Open this link?', u, 'Open')) await call('open_link', { url: u }).catch((e) => ui.notify(String(e))) },
+}

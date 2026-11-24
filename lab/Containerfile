@@ -1,0 +1,6 @@
+FROM docker.io/library/debian:12
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential bison pkg-config libevent-dev libncurses-dev curl ca-certificates perl openssh-server >/dev/null
+RUN set -e; for v in 2.9a 3.0a 3.2a 3.4 3.6; do cd /tmp; curl -fsSL https://github.com/tmux/tmux/releases/download/$v/tmux-$v.tar.gz | tar xz; cd tmux-$v; ./configure --prefix=/opt/tmux-$v >/dev/null; make -j4 >/dev/null 2>&1; make install >/dev/null; done; ls /opt
+COPY counter.pl recv.pl /
+RUN mkdir -p /run/sshd
+CMD ["sleep","infinity"]
