@@ -35,7 +35,8 @@ export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0 }: { src:
     const f = new FitAddon(), s = new SearchAddon(); fit.current = f; search.current = s
     t.loadAddon(f); t.loadAddon(s); t.loadAddon(new WebLinksAddon((_e, u) => void ui.link(u)))
     t.open(box.current!)
-    try { const g = new WebglAddon(); g.onContextLoss(() => g.dispose()); t.loadAddon(g) } catch { /* the DOM renderer is fine */ }
+    // WebKitGTK shows WebGL canvases one frame late and leaves them blank after a resize (seen 2026-11-24).
+    if (!(/Linux/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent))) try { const g = new WebglAddon(); g.onContextLoss(() => g.dispose()); t.loadAddon(g) } catch { /* the DOM renderer is fine */ }
     let gone = false, owed = 0
     const ack = (n: number) => { owed += n; if (owed >= ACK || n === 0) { const k = owed; owed = 0; if (id.current && k) void call('term_ack', { id: id.current, n: k }).catch(() => {}) } }
     let idle: ReturnType<typeof setTimeout> | undefined
