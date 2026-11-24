@@ -7,6 +7,7 @@ use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
+mod updater;
 type R<T> = Result<T, String>;
 fn s<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 enum Answer { Host(oneshot::Sender<bool>), Secret(oneshot::Sender<Option<Zeroizing<String>>>) }
@@ -178,14 +179,16 @@ fn job(a: &App, id: &str, out: Channel<(u64, u64)>) -> (Arc<AtomicBool>, outreac
     Ok(Some(Found { sessions: f.sessions, skipped: f.skipped }))
 }
 #[tauri::command] fn open_link(app: AppHandle, url: String) -> R<()> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) || url.chars().any(char::is_control) { return Err("Only web links can be opened.".into()); }
+    if !(url.starts_with("https://") || url.starts_with("http://") || url == "mailto:hello@ogcrafts.cloud?subject=OutReach") || url.chars().any(char::is_control) { return Err("Only web links can be opened.".into()); }
     use tauri_plugin_opener::OpenerExt; app.opener().open_url(url, None::<&str>).map_err(s)
 }
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.set_focus(); }))
         .plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_opener::init())
+        .manage(updater::PendingUpdate::default())
         .setup(|app| {
+            if updater::configured(app.handle()) { app.handle().plugin(tauri_plugin_updater::Builder::new().build())?; }
             let dir = app.path().app_data_dir()?;
             let store = Store::open(&dir)?;
             let tag = match store.doc("install")?.and_then(|v| v["tag"].as_str().map(String::from)) { Some(t) => t, None => { let t = uuid::Uuid::new_v4().simple().to_string(); store.set_doc("install", &serde_json::json!({ "tag": t }))?; t } };
@@ -193,6 +196,6 @@ pub fn run() {
             app.manage(App { dir, store, vault, conns: Default::default(), terms: Default::default(), tmuxes: Default::default(), tunnels: Default::default(), asks: Default::default(), stops: Default::default(), tag });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, tunnel_start, tunnel_stop, import_read, open_link])
+        .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, tunnel_start, tunnel_stop, import_read, open_link, updater::update_configured, updater::update_check, updater::update_install])
         .run(tauri::generate_context!()).expect("OutReach could not start");
 }

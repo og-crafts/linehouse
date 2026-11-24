@@ -2,14 +2,21 @@
 pub mod files;
 pub mod hostkeys;
 pub mod import;
+pub mod keys;
+pub mod log;
 pub mod model;
+pub mod net;
 pub mod pty;
+pub mod servers;
 pub mod ssh;
 pub mod store;
+pub mod sync;
 pub mod term;
 pub mod tmux;
+pub mod tools;
 pub mod tunnel;
 pub mod vault;
+pub mod x11;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

@@ -44,6 +44,64 @@ impl Files {
         let m = self.s.symlink_metadata(p).await?;
         Ok(if m.is_dir() { self.s.remove_dir(p).await? } else { self.s.remove_file(p).await? })
     }
+    /// Everything below a folder: (path relative to it, entry). Links are listed but not followed.
+    pub async fn walk(&self, root: &str) -> Result<Vec<(String, Entry)>> {
+        let (mut v, mut todo) = (vec![], vec![String::new()]);
+        while let Some(d) = todo.pop() {
+            for e in self.list(&if d.is_empty() { root.to_string() } else { join(root, &d) }).await? {
+                let rel = if d.is_empty() { e.name.clone() } else { format!("{d}/{}", e.name) };
+                if e.dir && !e.link { todo.push(rel.clone()); }
+                if v.len() > 500_000 { return err("This folder has too many files."); }
+                v.push((rel, e));
+            }
+        }
+        Ok(v)
+    }
+    /// A whole folder. Links are removed, never what they point to.
+    pub async fn remove_tree(&self, p: &str, stop: &AtomicBool) -> Result<()> {
+        if matches!(p.trim_end_matches('/'), "" | "." | "..") { return err("This folder cannot be deleted here."); }
+        if !self.s.symlink_metadata(p).await?.is_dir() { return self.remove(p).await; }
+        let mut v = self.walk(p).await?;
+        v.sort_by_key(|(r, _)| std::cmp::Reverse(r.matches('/').count()));
+        for (r, _) in v { if stop.load(Ordering::SeqCst) { return err("Stopped."); } self.remove(&join(p, &r)).await?; }
+        self.remove(p).await
+    }
+    /// A folder to a new local folder. Links are skipped and counted.
+    pub async fn download_tree(&self, from: &str, to: &Path, stop: &AtomicBool, pr: &Progress) -> Result<usize> {
+        std::fs::create_dir_all(to)?;
+        let v = self.walk(from).await?; let total: u64 = v.iter().filter(|(_, e)| !e.dir && !e.link).map(|(_, e)| e.size).sum();
+        let (mut at, mut skipped) = (0, 0);
+        for (r, e) in v {
+            if e.link { skipped += 1; continue }
+            let mut l = to.to_path_buf(); for part in r.split('/') { l.push(safe_name(part)?); }
+            if e.dir { std::fs::create_dir_all(&l)?; continue }
+            if let Some(d) = l.parent() { std::fs::create_dir_all(d)?; }
+            // Unchanged files are not copied again, so a stopped folder goes on where it was.
+            if std::fs::metadata(&l).is_ok_and(|m| m.len() == e.size) { at += e.size; continue }
+            let (base, p) = (at, pr.clone()); let inner: Progress = Arc::new(move |n, _| p(base + n, total));
+            self.download(&join(from, &r), &l, false, stop, &inner).await?; at += e.size;
+        }
+        Ok(skipped)
+    }
+    /// A local folder into `to` on the server. Links are skipped and counted.
+    pub async fn upload_tree(&self, from: &Path, to: &str, stop: &AtomicBool, pr: &Progress) -> Result<usize> {
+        let (mut v, mut todo, mut skipped, mut total) = (vec![], vec![(from.to_path_buf(), to.to_string())], 0, 0u64);
+        while let Some((l, r)) = todo.pop() {
+            v.push((l.clone(), r.clone(), None));
+            for e in std::fs::read_dir(&l)? {
+                let e = e?; let t = e.file_type()?; let name = e.file_name(); let Some(n) = name.to_str() else { skipped += 1; continue };
+                if t.is_dir() { todo.push((e.path(), join(&r, n))) } else if t.is_file() { let z = e.metadata()?.len(); total += z; v.push((e.path(), join(&r, n), Some(z))) } else { skipped += 1 }
+            }
+        }
+        let mut at = 0;
+        for (l, r, size) in v {
+            match size {
+                None => if !self.s.try_exists(&r).await? { self.mkdir(&r).await? },
+                Some(z) => { let (base, p) = (at, pr.clone()); let inner: Progress = Arc::new(move |n, _| p(base + n, total)); self.upload(&l, &r, false, stop, &inner).await?; at += z; }
+            }
+        }
+        Ok(skipped)
+    }
     pub async fn chmod(&self, p: &str, mode: u32) -> Result<()> {
         let mut m = russh_sftp::protocol::FileAttributes::empty(); m.permissions = Some(mode & 0o7777);
         Ok(self.s.set_metadata(p, m).await?)

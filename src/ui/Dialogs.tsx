@@ -55,5 +55,15 @@ export async function ready(): Promise<boolean> {
   } catch (e) { ui.notify(String(e)); return false }
 }
 export function About({ onClose }: { onClose(): void }) {
-  return <Modal title="OutReach" onClose={onClose}><p>Version {version}. By OGCrafts. MIT licence.</p><p>Your sessions, passwords and files stay on this computer and the servers you connect to. Nothing is sent anywhere else.</p>{changelog.releases.map((r) => <section key={r.version}><h3>{r.version}</h3><ul>{r.changes.map((c) => <li key={c}>{c}</li>)}</ul></section>)}<div className="end"><button autoFocus onClick={onClose}>Close</button></div></Modal>
+  const [up, setUp] = useState('')
+  const check = async () => {
+    setUp('Checking…')
+    try {
+      const r = await call<{ current: string; version: string | null; notes: string | null }>('update_check')
+      if (!r.version) return setUp('This is the newest version.')
+      setUp(`Version ${r.version} is available.`)
+      if (await ui.confirm(`Update to ${r.version}?`, `${r.notes ?? ''}\n\nThe app closes and starts again. Open connections end; tmux sessions keep running.`, 'Update')) await call('update_install', { version: r.version })
+    } catch (e) { setUp(String(e)) }
+  }
+  return <Modal title="OutReach" onClose={onClose}><p>Version {version}. By OGCrafts. MIT licence.</p><p>Your sessions, passwords and files stay on this computer and the servers you connect to. Nothing is sent anywhere else.</p><p><button onClick={() => void check()}>Check for updates</button> <button onClick={() => void ui.link('mailto:hello@ogcrafts.cloud?subject=OutReach')}>Send feedback</button> <span role="status">{up}</span></p>{changelog.releases.map((r) => <section key={r.version}><h3>{r.version}</h3><ul>{r.changes.map((c) => <li key={c}>{c}</li>)}</ul></section>)}<div className="end"><button autoFocus onClick={onClose}>Close</button></div></Modal>
 }

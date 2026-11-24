@@ -226,3 +226,26 @@ async fn tmux_too_old_is_refused() {
     assert!(!tmux::probe(&c).await.unwrap().unwrap().native);
     assert!(Tmux::attach(c, "x", "labtag", 80, 24, Arc::new(|_| {})).await.is_err());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn folders_keys_and_x11() {
+    if !lab() { return }
+    let (d, c) = conn().await; let f = Files::open(&c).await.unwrap(); let st = AtomicBool::new(false); let pr: outreach_core::files::Progress = Arc::new(|_, _| {});
+    let up = d.path().join("up"); std::fs::create_dir_all(up.join("a/b")).unwrap(); std::fs::write(up.join("x"), "1").unwrap(); std::fs::write(up.join("a/b/y"), vec![9u8; 300_000]).unwrap();
+    let r = format!("/tmp/t-{}", std::process::id());
+    f.upload_tree(&up, &r, &st, &pr).await.unwrap();
+    c.run(&format!("ln -s /etc {r}/link")).await.unwrap();
+    assert_eq!(f.download_tree(&r, &d.path().join("down"), &st, &pr).await.unwrap(), 1);
+    assert_eq!(std::fs::read(d.path().join("down/a/b/y")).unwrap(), vec![9u8; 300_000]);
+    f.remove_tree(&r, &st).await.unwrap(); assert!(f.list(&r).await.is_err()); assert!(f.list("/etc").await.unwrap().len() > 5);
+    assert!(f.remove_tree("/", &st).await.is_err());
+    let k = d.path().join("new"); let line = outreach_core::keys::generate(&k, "t", "").unwrap();
+    for _ in 0..2 { outreach_core::keys::install(&c, &line).await.unwrap(); }
+    let (_, n) = c.run(&format!("grep -cF '{line}' ~/.ssh/authorized_keys")).await.unwrap(); assert_eq!(n, b"1\n");
+    let (x, _) = ctx(d.path(), true, None);
+    let s2 = ssh::connect(&x, &Session { key_path: k.display().to_string(), x11: true, compress: true, ..sess() }).await.unwrap();
+    let got = Arc::new(Mutex::new(vec![])); let g = got.clone();
+    let t = s2.shell(80, 24, Arc::new(move |e| if let term::Event::Data(b) = e { g.lock().unwrap().extend(b) })).await.unwrap();
+    t.write("echo D=$DISPLAY=\n").await;
+    until(5, "DISPLAY", || String::from_utf8_lossy(&got.lock().unwrap()).contains("D=localhost:10")).await;
+}

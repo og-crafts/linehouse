@@ -43,7 +43,7 @@ impl Store {
         if s.id.is_empty() { s.id = uuid::Uuid::new_v4().to_string(); }
         s.format = FORMAT;
         if s.name.trim().is_empty() { s.name = if s.host.is_empty() { "Local shell".into() } else { s.host.clone() }; }
-        if s.kind == Kind::Ssh && s.host.trim().is_empty() { return err("Enter a host name."); }
+        if s.kind != Kind::Local && s.host.trim().is_empty() { return err("Enter a host name (or the serial port)."); }
         if s.host.starts_with('-') || s.host.chars().any(|c| c.is_whitespace() || c.is_control()) { return err("The host name is not valid."); }
         write_atomic(&self.path(&s.id)?, &serde_json::to_vec_pretty(&s)?)?;
         Ok(s)

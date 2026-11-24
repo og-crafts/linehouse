@@ -13,7 +13,7 @@ pub trait Ask: Send + Sync {
     async fn secret(&self, title: &str, prompt: &str, echo: bool) -> Option<Zeroizing<String>>;
 }
 pub type Remotes = Arc<Mutex<HashMap<u32, (String, u16)>>>;
-pub struct Client { host: String, port: u16, known: PathBuf, ask: Arc<dyn Ask>, refused: Arc<Mutex<Option<Error>>>, remotes: Remotes, agent_ok: bool }
+pub struct Client { host: String, port: u16, known: PathBuf, ask: Arc<dyn Ask>, refused: Arc<Mutex<Option<Error>>>, remotes: Remotes, agent_ok: bool, x11: Option<[u8; 16]> }
 impl client::Handler for Client {
     type Error = russh::Error;
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> std::result::Result<bool, russh::Error> {
@@ -41,6 +41,12 @@ impl client::Handler for Client {
         });
         Ok(())
     }
+    async fn server_channel_open_x11(&mut self, ch: Channel<Msg>, _a: &str, _p: u32, reply: ChannelOpenHandle, _s: &mut client::Session) -> std::result::Result<(), russh::Error> {
+        let Some(c) = self.x11 else { reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await; return Ok(()) };
+        reply.accept().await;
+        tokio::spawn(async move { let _ = crate::x11::serve(ch.into_stream(), c).await; });
+        Ok(())
+    }
     async fn server_channel_open_agent_forward(&mut self, ch: Channel<Msg>, reply: ChannelOpenHandle, _s: &mut client::Session) -> std::result::Result<(), russh::Error> {
         if !self.agent_ok { reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await; return Ok(()) }
         #[cfg(unix)]
@@ -56,7 +62,7 @@ impl client::Handler for Client {
         Ok(())
     }
 }
-pub struct Conn { pub h: Handle<Client>, pub remotes: Remotes, pub session: Session, _via: Option<Arc<Conn>> }
+pub struct Conn { pub h: Handle<Client>, pub remotes: Remotes, pub session: Session, x11: Option<[u8; 16]>, _via: Option<Arc<Conn>> }
 pub struct Ctx { pub known: PathBuf, pub vault: Arc<Vault>, pub ask: Arc<dyn Ask>, pub lookup: Arc<dyn Fn(&str) -> Result<Session> + Send + Sync> }
 
 pub fn expand(p: &str) -> PathBuf {
@@ -69,7 +75,8 @@ fn connect_depth<'a>(ctx: &'a Ctx, s: &'a Session, depth: u8) -> std::pin::Pin<B
         if s.user.is_empty() { return err("Enter a user name."); }
         let refused = Arc::new(Mutex::new(None));
         let remotes: Remotes = Default::default();
-        let cl = Client { host: s.host.clone(), port: s.port, known: ctx.known.clone(), ask: ctx.ask.clone(), refused: refused.clone(), remotes: remotes.clone(), agent_ok: s.agent_forward };
+        let x11 = s.x11.then(crate::x11::cookie);
+        let cl = Client { x11, host: s.host.clone(), port: s.port, known: ctx.known.clone(), ask: ctx.ask.clone(), refused: refused.clone(), remotes: remotes.clone(), agent_ok: s.agent_forward };
         let mut cfg = client::Config { keepalive_interval: Some(Duration::from_secs(15)), keepalive_max: 3, nodelay: true, ..Default::default() };
         // Ask for the key types we already know, so a different type is not offered by accident.
         let saved = hostkeys::saved_algorithms(&s.host, s.port, &ctx.known);
@@ -78,6 +85,7 @@ fn connect_depth<'a>(ctx: &'a Ctx, s: &'a Session, depth: u8) -> std::pin::Pin<B
             l.extend(cfg.preferred.key.iter().filter(|a| !saved.contains(a)).cloned());
             cfg.preferred.key = l.into();
         }
+        if s.compress { cfg.preferred.compression = vec![russh::compression::ZLIB_LEGACY, russh::compression::ZLIB, russh::compression::NONE].into(); }
         let cfg = Arc::new(cfg);
         let (r, via) = match &s.jump {
             Some(j) => {
@@ -87,18 +95,14 @@ fn connect_depth<'a>(ctx: &'a Ctx, s: &'a Session, depth: u8) -> std::pin::Pin<B
                 (client::connect_stream(cfg, ch.into_stream(), cl).await, Some(up))
             }
             None => {
-                let tcp = match tokio::time::timeout(Duration::from_secs(20), tokio::net::TcpStream::connect((s.host.as_str(), s.port))).await {
-                    Err(_) => return err(format!("{} did not answer within 20 seconds.", s.host)),
-                    Ok(Err(e)) => return err(format!("Could not reach {}:{}: {e}", s.host, s.port)),
-                    Ok(Ok(t)) => t,
-                };
+                let tcp = crate::net::tcp(&s.host, s.port, &s.proxy).await?;
                 let _ = tcp.set_nodelay(true);
                 (client::connect_stream(cfg, tcp, cl).await, None)
             }
         };
         let mut h = match r { Ok(h) => h, Err(e) => return Err(refused.lock().unwrap().take().unwrap_or(e.into())) };
         sign_in(ctx, s, &mut h).await?;
-        Ok(Arc::new(Conn { h, remotes, session: s.clone(), _via: via }))
+        Ok(Arc::new(Conn { h, remotes, session: s.clone(), x11, _via: via }))
     })
 }
 async fn sign_in(ctx: &Ctx, s: &Session, h: &mut Handle<Client>) -> Result<()> {
@@ -193,6 +197,8 @@ impl Conn {
     pub async fn shell(self: &Arc<Self>, cols: u16, rows: u16, sink: Sink) -> Result<Term> {
         let ch = self.h.channel_open_session().await?;
         if self.session.agent_forward { let _ = ch.agent_forward(false).await; }
+        if let Some(c) = self.x11 { ch.request_x11(false, false, crate::x11::PROTO, crate::x11::hex(&c), 0).await?; }
+        for (k, v) in &self.session.env { ch.set_env(false, k.clone(), v.clone()).await?; }
         ch.request_pty(false, "xterm-256color", cols.max(1) as u32, rows.max(1) as u32, 0, 0, &[]).await?;
         ch.request_shell(true).await?;
         let (term, out, mut rx) = pair(sink);
