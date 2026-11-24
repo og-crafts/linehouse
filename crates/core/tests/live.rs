@@ -218,3 +218,11 @@ async fn tmux_slow_pane_recovers() {
     assert!(n.last() == Some(&600000) && n.windows(2).all(|w| w[1] == w[0] + 1), "{:?}", n.windows(2).find(|w| w[1] != w[0] + 1));
     t.act(Action::KillSession).await.ok();
 }
+/// Run with the lab on tmux 3.0a and OUTREACH_OLD=1.
+#[tokio::test(flavor = "multi_thread")]
+async fn tmux_too_old_is_refused() {
+    if std::env::var("OUTREACH_OLD").is_err() { return }
+    let (_d, c) = conn().await;
+    assert!(!tmux::probe(&c).await.unwrap().unwrap().native);
+    assert!(Tmux::attach(c, "x", "labtag", 80, 24, Arc::new(|_| {})).await.is_err());
+}

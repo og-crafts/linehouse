@@ -99,7 +99,7 @@ pub async fn probe(c: &Conn) -> Result<Option<Probe>> {
     let v = String::from_utf8_lossy(&out).trim().to_string();
     let (_, l) = c.run("PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin\"; tmux list-sessions -F '#{session_windows} #{session_attached} #{session_name}' 2>/dev/null").await?;
     let sessions = String::from_utf8_lossy(&l).lines().filter_map(|l| { let mut p = l.splitn(3, ' '); Some(SessionInfo { windows: p.next()?.parse().ok()?, attached: p.next()?.parse().ok()?, name: p.next()?.into() }) }).collect();
-    Ok(Some(Probe { native: version(&v).is_some_and(|x| x >= (3, 0)), version: v, sessions }))
+    Ok(Some(Probe { native: version(&v).is_some_and(|x| x >= (3, 2)), version: v, sessions }))
 }
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(tag = "t", rename_all = "camelCase")]
@@ -119,7 +119,7 @@ impl Tmux {
         if name.is_empty() || name.contains(['.', ':']) { return err("A tmux session name cannot be empty or contain . or :"); }
         let Some(p) = probe(&c).await? else { return err("tmux is not installed on this server.") };
         let Some(v) = version(&p.version) else { return err(format!("Unknown tmux version: {}", p.version)) };
-        if v < (3, 0) { return err(format!("{} is too old to show natively (3.0 or newer needed).", p.version)); }
+        if v < (3, 2) { return err(format!("{} is too old to show natively (3.2 or newer needed).", p.version)); }
         let ch = c.h.channel_open_session().await?;
         let q = quote(name)?;
         ch.exec(true, format!("PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin\"; TERM=xterm-256color exec tmux -u -C new-session -A -s {q} -x {} -y {}", cols.max(2), rows.max(2))).await?;
@@ -160,7 +160,7 @@ impl Actor {
         let tag = self.tag.clone();
         self.send(&format!("show-options -sqv @outreach_{tag}"), Want::Stale).await?;
         self.send("display-message -p '#{client_name} #{client_pid}'", Want::Me).await?;
-        if self.v >= (3, 2) { self.send("refresh-client -f pause-after=10", Want::Ignore).await?; }
+        self.send("refresh-client -f pause-after=10", Want::Ignore).await?;
         self.resize().await?;
         self.refresh = true;
         let mut tick = tokio::time::interval(Duration::from_millis(40));
@@ -380,7 +380,7 @@ mod tests {
     fn parsers_survive_noise() {
         let mut x = 1u64;
         for _ in 0..20_000 {
-            let b: Vec<u8> = (0..40).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; b"%output extnd:\\0127{}[],x% \xff"[(x % 30) as usize] }).collect();
+            let b: Vec<u8> = (0..40).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; b"%output extnd:\\0127{}[],x% \xff"[(x % 28) as usize] }).collect();
             let _ = parse(&b); let _ = parse(&[b"%output %1 ", &b[..]].concat()); let _ = layout(&String::from_utf8_lossy(&b));
         }
     }
