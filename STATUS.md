@@ -4,6 +4,17 @@ Private repo og-crafts/linehouse (since 2026-11-25). Named Linehouse by the owne
 Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 
 ## Resume here (2026-11-25)
+**All approved screens built, branch `feature/screens` (LOCAL, not pushed), on top of `feature/autocomplete-kit`.** Pages are tabs (`pages` in App.tsx):
+Home + first start, New session, groups, find anything (Ctrl+Shift+P), two-sided files (pause, compare, conflicts), tunnels, snippets drawer, run on many,
+keys, workspaces, logs (search), tools, import, sync review, settings, editor tab, sign-in steps and server-key screen in the terminal, reopen-work
+with tmux previews, lost-connection bar over the old screen, production paste, remote desktop bar, drag-and-drop upload into the file panel.
+Core: `group.rs` (groups.json stays on this computer; own value wins; "-" = no key, jump "" = direct), `places.rs` (the window reaches only below a
+folder chosen in a system dialog), `Stop` pause, `Over`, `sync::decide` (target, production, deletion, both-changed and hosts landing in a group that
+lends something wait for the person), `Ask::step`, secrets saved only after the sign-in worked. Checked on Linux: see the branch's last commits.
+Not checked: Windows, macOS, system dialogs (picked folders are prepared in the walk), a drop from a real file manager, full screen.
+Differences from the design: no "show files beside the terminal" per session (it is one setting); editor has no "open in my editor";
+two-sided files always has this computer on one side; no "use another key" on the sign-in box. Pictures: ../docs/screens-2026-11-25.
+Walks: `lab/ui/all.sh [walk ...]` builds and runs; walk5 = the pages.
 **Family kit** (pipeline `~/projects/desktop-pipeline`): merged into `feature/workbench` (pushed). This branch,
 `feature/autocomplete-kit` (pushed, no PR), is that plus `feature/autocomplete` with conflicts resolved: 65 window tests, walk, walk2, walk4 pass on Linux.
 `feature/autocomplete` itself is unchanged: go on from this branch, or merge it there. The overlay's inset must equal `.xt`'s padding (8px).
