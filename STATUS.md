@@ -8,8 +8,10 @@ Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
    OG Crafts workspace, board "Linehouse" (see CLAUDE.md), plus a card on "Apps".
 2. First CI run (45539741636): window tests, Rust tests and tmux 3.2a/3.4/3.6 green; installers built for Windows, macOS
    (universal) and Linux x64/ARM64, none tried. The `rust` job hit its 30-minute limit during clippy, so the run shows
-   cancelled; limit now 60, not rerun yet. Pushes to main build everything (paid minutes): use `[skip ci]` for docs.
-3. Next, in order: put the run's `linehouse-windows` artifact on the Predator and try it (nothing has ever run on Windows or macOS); fix what
+   cancelled; limit now 60, not rerun yet. Installers build on main, tags and manual runs only; PRs run
+   tests only (paid minutes; use `[skip ci]` for docs). Dependabot PRs #1-#6 are open and unmerged: #3 (React) fails tests,
+   #6 (rand) fails everywhere, #4/#5 (vault crypto) need a check that existing vaults still open.
+3. Next, in order: try `Linehouse_0.1.0_x64-setup.exe` (in the Predator's Downloads since 2026-11-25, from that run, not yet installed) (nothing has ever run on Windows or macOS); fix what
    that finds; finish the open review items; then the "Not done" list, starting with phase 1-4 gaps.
 4. Open review items: uploading a folder again stops at files already there; tmux pane could imitate control lines
    (unconfirmed); sync delete leaves unused vault entries; RDP frame joining copies too much.

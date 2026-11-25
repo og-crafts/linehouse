@@ -1,6 +1,6 @@
 name: Build
 
-# Tests on every push and PR, then desktop installers for Windows, Linux and macOS.
+# Tests on every push and PR. Desktop installers for Windows, Linux and macOS on main, tags and manual runs only.
 # Pushing a tag like v0.2.0 also attaches the installers to a draft GitHub Release.
 on:
   push:
@@ -74,6 +74,7 @@ jobs:
 
   desktop:
     needs: test
+    if: github.event_name != 'pull_request'
     timeout-minutes: 90
     permissions:
       contents: write   # attach the installers to a draft release (tags only)
