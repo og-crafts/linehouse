@@ -2,6 +2,11 @@ import type React from 'react'
 import { call } from '../core/api'
 export const LOOKS = { graphite: 'Graphite night', 'graphite-day': 'Graphite day', grove: 'Grove night', 'grove-day': 'Grove day' } as const
 export type Look = keyof typeof LOOKS
+/** The page's palette: the kit's `data-theme` and, for Grove, `data-look`. */
+export function showLook(l: Look) {
+  const d = document.documentElement; d.dataset.theme = l.endsWith('day') ? 'light' : 'dark'
+  if (l.startsWith('grove')) d.dataset.look = 'grove'; else delete d.dataset.look
+}
 export interface Prefs { theme: Look; font: string; fontSize: number; scrollback: number; pasteWarn: boolean; copyOnSelect: boolean; screenReader: boolean; idleLock: number; highlights: string; rightClickPaste: boolean; reopen: boolean; side: boolean; follow: boolean; hidden: boolean; status: boolean }
 export const PREFS: Prefs = { theme: 'graphite', font: '"JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace', fontSize: 14, scrollback: 10000, pasteWarn: true, copyOnSelect: false, screenReader: false, idleLock: 15, highlights: '', rightClickPaste: false, reopen: false, side: true, follow: true, hidden: false, status: true }
 export function readPrefs(v: unknown): Prefs {

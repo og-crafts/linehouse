@@ -4,6 +4,11 @@ Private repo og-crafts/linehouse (since 2026-11-25). Named Linehouse by the owne
 Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 
 ## Resume here (2026-11-25)
+**Family kit, branch `feature/family-kit` (local, worktree `../app-kit`, on top of feature/workbench 2438bdb):** colours, scales, dialog focus and
+the updater come from `kit/` (pipeline `~/projects/desktop-pipeline`); the Workbench layout is unchanged. Grove is a look in `app.json`.
+Checked on Linux: `desk gate`, 50 window tests, 32 core + 3 kit Rust tests, walk / walk2 / walk3. Not checked: live core tests, Windows, macOS.
+Clippy still warns (8, in code that was there), so `desk gate --rust` does not pass yet. Merge after the autocomplete work on
+feature/workbench is committed; expect conflicts in `src/ui/app.css`: new rules there need the kit's token names (`--line` is `--outline`, `--text` is `--ink`, `--acc` is `--primary-strong`, `--panel` is `--surface`, old `--bg` is `--field`, old `--field` is `--control-outline`, `--hover` is `--raised`).
 0. **Workbench redesign, branch `feature/workbench` (local, not pushed).** Owner approved the design (graphite default, Grove as second look):
    https://claude.ai/artifact/H6JyjprscsnKyN865GrpQN, copy in `../docs/design-2026-11-25`. Built: new look, tool bar, files/hosts side
    panel that follows the terminal's folder, status strip. Checked on Linux: all walks (walk, walk2, walk3), 32 core, 11 live (tmux 3.2a, 3.6), 32 window tests;

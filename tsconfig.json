@@ -4,5 +4,5 @@
     "jsx": "react-jsx", "strict": true, "noUnusedLocals": true, "noUnusedParameters": true, "skipLibCheck": true,
     "resolveJsonModule": true, "isolatedModules": true, "types": ["vite/client", "node"]
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "tests", "kit", "vite.config.ts"]
 }

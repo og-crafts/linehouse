@@ -18,11 +18,11 @@ export function status(now: Reading, before: Reading | null): { k: string; v: st
 /** A host's line colour: production is always red, then its own colour, then one picked from its group's name. */
 export function lineOf(s: Pick<Session, 'production' | 'color' | 'folder'> | undefined): string {
   if (!s) return 'var(--muted)'
-  if (s.production) return 'var(--red)'
+  if (s.production) return 'var(--danger)'
   if (/^#[0-9a-fA-F]{6}$/.test(s.color)) return s.color
   let h = 0
   for (const c of s.folder) h = (h * 31 + c.charCodeAt(0)) >>> 0
-  return ['var(--teal)', 'var(--blue)', 'var(--amber)', 'var(--violet)'][s.folder ? h % 4 : 0]
+  return ['var(--good)', 'var(--info)', 'var(--warn)', 'var(--violet)'][s.folder ? h % 4 : 0]
 }
 export type Sort = { by: 'name' | 'size' | 'modified'; down: boolean }
 /** Folders first; hidden files only when asked for. */

@@ -1,24 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useModal } from '../../kit/ui/Dialogs'
 import { blank, call, type Ask, type Session } from '../core/api'
 import { ui } from './state'
 import { version } from '../../package.json'
 import changelog from '../../changelog.json'
 export function Modal({ title, onClose, children, wide }: { title: string; onClose(): void; children: React.ReactNode; wide?: boolean }) {
-  const r = useRef<HTMLDialogElement>(null)
-  useEffect(() => { r.current?.showModal?.() }, [])
+  const r = useModal()
   return <dialog ref={r} className={wide ? 'wide' : ''} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose() }}><h2>{title}</h2>{children}</dialog>
 }
 export type Box = { t: 'confirm'; title: string; detail: string; ok: string; danger?: boolean; done(v: boolean): void } | { t: 'prompt'; title: string; label: string; value: string; hidden?: boolean; done(v: string | null): void }
 export function BoxView({ b }: { b: Box }) {
   const [v, setV] = useState(b.t === 'prompt' ? b.value : '')
-  if (b.t === 'confirm') return <Modal title={b.title} onClose={() => b.done(false)}><pre className="detail">{b.detail}</pre><div className="end"><button autoFocus onClick={() => b.done(false)}>Cancel</button><button className={b.danger ? 'danger' : 'primary'} onClick={() => b.done(true)}>{b.ok}</button></div></Modal>
-  return <Modal title={b.title} onClose={() => b.done(null)}><form onSubmit={(e) => { e.preventDefault(); b.done(v) }}><label>{b.label}<input autoFocus type={b.hidden ? 'password' : 'text'} value={v} onChange={(e) => setV(e.target.value)} /></label><div className="end"><button type="button" onClick={() => b.done(null)}>Cancel</button><button className="primary">OK</button></div></form></Modal>
+  if (b.t === 'confirm') return <Modal title={b.title} onClose={() => b.done(false)}><pre className="detail">{b.detail}</pre><div className="end"><button data-focus onClick={() => b.done(false)}>Cancel</button><button className={b.danger ? 'danger' : 'primary'} onClick={() => b.done(true)}>{b.ok}</button></div></Modal>
+  return <Modal title={b.title} onClose={() => b.done(null)}><form onSubmit={(e) => { e.preventDefault(); b.done(v) }}><label>{b.label}<input data-focus type={b.hidden ? 'password' : 'text'} value={v} onChange={(e) => setV(e.target.value)} /></label><div className="end"><button type="button" onClick={() => b.done(null)}>Cancel</button><button className="primary">OK</button></div></form></Modal>
 }
 export function AskView({ a, done }: { a: Ask; done(): void }) {
   const [v, setV] = useState('')
   const reply = (yes: boolean) => { void call('answer', { id: a.id, yes, value: yes ? v : null }); setV(''); done() }
-  if (a.t === 'host') return <Modal title={`First connection to ${a.host}`} onClose={() => reply(false)}><p>Check that this fingerprint matches the server’s. If you did not expect a new server, cancel.</p><p className="mono fp">{a.kind}<br />{a.fingerprint}</p><p className="muted">{a.host}, port {a.port}</p><div className="end"><button autoFocus onClick={() => reply(false)}>Cancel</button><button className="primary" onClick={() => reply(true)}>Trust and connect</button></div></Modal>
-  return <Modal title={a.title} onClose={() => reply(false)}><form onSubmit={(e) => { e.preventDefault(); reply(true) }}><label>{a.prompt}<input autoFocus type={a.echo ? 'text' : 'password'} value={v} autoComplete="off" onChange={(e) => setV(e.target.value)} /></label><div className="end"><button type="button" onClick={() => reply(false)}>Cancel</button><button className="primary">Continue</button></div></form></Modal>
+  if (a.t === 'host') return <Modal title={`First connection to ${a.host}`} onClose={() => reply(false)}><p>Check that this fingerprint matches the server’s. If you did not expect a new server, cancel.</p><p className="mono fp">{a.kind}<br />{a.fingerprint}</p><p className="muted">{a.host}, port {a.port}</p><div className="end"><button data-focus onClick={() => reply(false)}>Cancel</button><button className="primary" onClick={() => reply(true)}>Trust and connect</button></div></Modal>
+  return <Modal title={a.title} onClose={() => reply(false)}><form onSubmit={(e) => { e.preventDefault(); reply(true) }}><label>{a.prompt}<input data-focus type={a.echo ? 'text' : 'password'} value={v} autoComplete="off" onChange={(e) => setV(e.target.value)} /></label><div className="end"><button type="button" onClick={() => reply(false)}>Cancel</button><button className="primary">Continue</button></div></form></Modal>
 }
 const PORTS: Partial<Record<Session['kind'], number>> = { ssh: 22, telnet: 23, rlogin: 513, vnc: 5900, rdp: 3389 }
 export function SessionForm({ start, all, onClose, onSaved }: { start: Session | null; all: Session[]; onClose(): void; onSaved(): void }) {
@@ -74,5 +74,5 @@ export function About({ onClose }: { onClose(): void }) {
       if (await ui.confirm(`Update to ${r.version}?`, `${r.notes ?? ''}\n\nThe app closes and starts again. Open connections end; tmux sessions keep running.`, 'Update')) await call('update_install', { version: r.version })
     } catch (e) { setUp(String(e)) }
   }
-  return <Modal title="Linehouse" onClose={onClose}><p>Version {version}. By OGCrafts. MIT licence.</p><p>Your sessions, passwords and files stay on this computer and the servers you connect to. Nothing is sent anywhere else.</p><p><button onClick={() => void check()}>Check for updates</button> <button onClick={() => void ui.link('mailto:hello@ogcrafts.cloud?subject=Linehouse')}>Send feedback</button> <span role="status">{up}</span></p>{changelog.releases.map((r) => <section key={r.version}><h3>{r.version}</h3><ul>{r.changes.map((c) => <li key={c}>{c}</li>)}</ul></section>)}<div className="end"><button autoFocus onClick={onClose}>Close</button></div></Modal>
+  return <Modal title="Linehouse" onClose={onClose}><p>Version {version}. By OGCrafts. MIT licence.</p><p>Your sessions, passwords and files stay on this computer and the servers you connect to. Nothing is sent anywhere else.</p><p><button onClick={() => void check()}>Check for updates</button> <button onClick={() => void ui.link('mailto:hello@ogcrafts.cloud?subject=Linehouse')}>Send feedback</button> <span role="status">{up}</span></p>{changelog.releases.map((r) => <section key={r.version}><h3>{r.version}</h3><ul>{r.changes.map((c) => <li key={c}>{c}</li>)}</ul></section>)}<div className="end"><button data-focus onClick={onClose}>Close</button></div></Modal>
 }

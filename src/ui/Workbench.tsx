@@ -44,7 +44,7 @@ export function Hosts({ shown, all, bad, openIds, current, acts, shells, local }
     <nav className="hosts" aria-label="Sessions">
       {folders.map((f) => { const l = shown.filter((s) => s.folder === f); return <section key={f}>{f && <h3 style={{ color: lineOf(l[0]) }}>{f}</h3>}
         {l.map((s, i) => { const c = lineOf(s); return <div key={s.id} className={s.id === current ? 'srow on' : 'srow'}>
-          <span aria-hidden className="track" style={{ background: c, top: i ? 0 : '50%', bottom: i === l.length - 1 ? '50%' : 0 }} /><span aria-hidden className="stop" style={{ borderColor: c, background: openIds.has(s.id) ? c : 'var(--panel)' }} />
+          <span aria-hidden className="track" style={{ background: c, top: i ? 0 : '50%', bottom: i === l.length - 1 ? '50%' : 0 }} /><span aria-hidden className="stop" style={{ borderColor: c, background: openIds.has(s.id) ? c : 'var(--surface)' }} />
           <button className="nm" title={s.kind === 'ssh' ? `${s.user}@${s.host}:${s.port}` : `${s.kind}: ${s.host}${s.kind === 'serial' ? '' : `:${s.port}`}`} onClick={() => acts.open(s)}>{s.name}{s.production && <span className="tag">production</span>}</button>
           {openIds.has(s.id) && <span className="muted st">Open</span>}
           <span className="acts"><IconBtn n="win" label={`Open ${s.name} in a new window`} onClick={() => acts.window(s)} /><IconBtn n="rename" label={`Edit ${s.name}`} onClick={() => acts.edit(s)} /><IconBtn n="bin" label={`Delete ${s.name}`} onClick={() => acts.remove(s)} /></span>
