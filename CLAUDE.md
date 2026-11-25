@@ -17,7 +17,7 @@ Node is in `~/.local/node/bin`, Cargo in `~/.cargo/bin` (neither on PATH). The h
     npx tsc --noEmit && npx vitest run && npx vite build
     cargo test -p linehouse-core --lib
     lab/up.sh 3.6 && LINEHOUSE_LAB=1 cargo test -p linehouse-core --test live -- --test-threads=1   # skips silently without the variable
-    cargo build -p linehouse --features tauri/custom-protocol && lab/ui/run.sh walk.py   # real app, virtual display; also walk2, walk3
+    cargo build -p linehouse --features tauri/custom-protocol && lab/ui/run.sh walk.py   # real app, virtual display; also walk2, walk3, walk4 (suggestions)
 
 walk3 needs `podman run -d --name linehouse-rdp -p 127.0.0.1:3390:3390 linehouse-rdp-lab` and `rdp/target/debug/linehouse-rdp` copied
 to `target/debug/`. Images: `podman build -t linehouse-ui lab/ui`, `-t linehouse-rdp-lab lab/rdp`.

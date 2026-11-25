@@ -163,6 +163,12 @@ async fn stats_and_folders() {
     let (_d, c) = conn().await;
     let st = c.stats(None).await.unwrap().unwrap();
     assert!(st.cpu_all > 0 && st.mem_all > st.mem_used && st.disk_all > 0 && st.uptime > 0 && st.cwd.is_none(), "{st:?}");
+    // branches, also in a folder whose name is hostile; the name is never run
+    c.run("rm -rf /tmp/g /tmp/ran; cd /tmp && mkdir g && cd g && mkdir \"a'; cd ..; >ran; '\" && cd a* && git init -q -b main . && git -c user.name=a -c user.email=a@b commit -q --allow-empty -m x && git branch feature/x").await.unwrap();
+    let gd = String::from_utf8(c.run("cd /tmp/g/a* && pwd").await.unwrap().1).unwrap();
+    assert_eq!(c.branches(gd.trim_end()).await.unwrap(), ["feature/x", "main"]);
+    assert_ne!(c.run("ls ~/ran /tmp/ran /tmp/g/ran 2>/dev/null | grep -q .").await.unwrap().0, Some(0), "the folder name was run");
+    assert!(c.branches("/tmp\nx").await.is_err());
     // two plain shells on one connection: each has its own folder, and nothing was typed for it
     c.run("mkdir -p '/tmp/fo l/é' /tmp/two").await.unwrap();
     let seen: Arc<Mutex<Vec<u8>>> = Default::default(); let sk = seen.clone();

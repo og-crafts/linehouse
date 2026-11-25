@@ -175,3 +175,15 @@ option{background:var(--surface);color:var(--ink)}
 .scrollBox{overflow:auto}
 .gone{display:none!important}
 .fwrap{flex:1;min-height:0;display:flex;flex-direction:column}
+.over{position:absolute;left:8px;top:8px;right:8px;bottom:8px;pointer-events:none;z-index:5}
+.tmPane .over{inset:0}
+.ghost{position:absolute;white-space:pre;color:var(--muted);opacity:.75}
+.hints{position:absolute;pointer-events:auto;width:430px;max-width:100%;padding:6px;background:var(--surface-solid);border:1px solid var(--outline);border-radius:var(--r-panel);box-shadow:var(--shadow);font:var(--t-4)/1.35 var(--sans)}
+.hint{display:flex;align-items:center;gap:12px;padding:6px 8px;border-radius:var(--r-control);cursor:pointer}
+.hint.on,.hint:hover{background:var(--raised)}
+.hint .grow{min-width:0}
+.hint .grow span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hint .muted{font-size:var(--t-3)}
+.hintKeys{display:flex;align-items:center;gap:8px;white-space:nowrap;letter-spacing:0;padding:4px 8px 2px;font-size:var(--t-2)}
+.hintKeys .flat{margin-left:auto;padding:2px 8px;color:var(--link)}
+dialog>.end,dialog>form>.end{position:sticky;bottom:-24px;margin-bottom:-24px;padding:8px 0 20px;background:var(--surface)}

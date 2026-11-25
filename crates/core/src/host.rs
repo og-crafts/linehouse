@@ -25,6 +25,13 @@ impl Conn {
         if code != Some(0) { return None }
         Some(String::from_utf8_lossy(&out).lines().filter_map(|l| l.trim().parse().ok()).collect())
     }
+    /// Branch names of the repository at `dir`, for suggestions. Reads references only.
+    pub async fn branches(&self, dir: &str) -> Result<Vec<String>> {
+        if !dir.starts_with('/') || dir.chars().any(char::is_control) { return crate::err("Not a folder."); }
+        let q = dir.replace('\'', "'\\''");
+        let (_, out) = self.script(&format!("exec git --no-optional-locks -C '{q}' for-each-ref --count=300 --format='%(refname:short)' refs/heads 2>/dev/null"), Duration::from_secs(6)).await?;
+        Ok(String::from_utf8_lossy(&out).lines().filter(|l| !l.chars().any(char::is_control)).map(Into::into).collect())
+    }
     pub async fn stats(&self, pid: Option<u32>) -> Result<Option<Stats>> {
         let t = std::time::Instant::now();
         let reply = match tokio::time::timeout(Duration::from_secs(8), self.h.send_ping()).await { Ok(Ok(())) => (t.elapsed().as_millis() as u32).max(1), _ => 0 };

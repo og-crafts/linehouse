@@ -4,12 +4,18 @@ Private repo og-crafts/linehouse (since 2026-11-25). Named Linehouse by the owne
 Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 
 ## Resume here (2026-11-25)
-**Family kit, branch `feature/family-kit` (local, worktree `../app-kit`, on top of feature/workbench 2438bdb):** colours, scales, dialog focus and
-the updater come from `kit/` (pipeline `~/projects/desktop-pipeline`); the Workbench layout is unchanged. Grove is a look in `app.json`.
-Checked on Linux: `desk gate`, 50 window tests, 32 core + 3 kit Rust tests, walk / walk2 / walk3. Not checked: live core tests, Windows, macOS.
-Clippy still warns (8, in code that was there), so `desk gate --rust` does not pass yet. Merge after the autocomplete work on
-feature/workbench is committed; expect conflicts in `src/ui/app.css`: new rules there need the kit's token names (`--line` is `--outline`, `--text` is `--ink`, `--acc` is `--primary-strong`, `--panel` is `--surface`, old `--bg` is `--field`, old `--field` is `--control-outline`, `--hover` is `--raised`).
-0. **Workbench redesign, branch `feature/workbench` (local, not pushed).** Owner approved the design (graphite default, Grove as second look):
+**Family kit** (pipeline `~/projects/desktop-pipeline`): merged into LOCAL `feature/workbench` (423efb4, not pushed). This branch,
+`feature/autocomplete-kit` (local), is that plus `feature/autocomplete` with conflicts resolved: 65 window tests, walk, walk2, walk4 pass on Linux.
+`feature/autocomplete` itself is unchanged: go on from this branch, or merge it there. The overlay's inset must equal `.xt`'s padding (8px).
+Not checked: live core tests, Windows, macOS. `desk gate --rust` does not pass yet: clippy warnings in code that was there.
+-  **Smart autocomplete, branch `feature/autocomplete` (local, on top of `feature/workbench`).** No shell hook: `src/core/assist.ts` (pure)
+   reads the line off the screen after a recognised prompt, `src/ui/Assist.tsx` follows one terminal. A line is suggested for, completed
+   or remembered only when the keys typed here equal the screen (`follow`). Sources: history per host (history.json, 0600, this computer
+   only, command-like lines without secrets), folders, git branches, package.json scripts, snippets, common commands. Off: production (opt-in),
+   Type to all, recording, full-screen programs, after keys like arrows or the shell's own Tab. Tab is taken only while the list shows (Esc, then Tab =
+   the shell's). Checked: 47 window tests, walk4, independent review (fixed; left: whole-folder listings, Esc/Tab as approved).
+   Windows build of the Workbench alone (run 45650084948) is in the Predator's Downloads: `Linehouse_0.1.0_x64-setup-workbench.exe`, not tried yet.
+0. **Workbench redesign, branch `feature/workbench` (pushed, no PR).** Owner approved the design (graphite default, Grove as second look):
    https://claude.ai/artifact/H6JyjprscsnKyN865GrpQN, copy in `../docs/design-2026-11-25`. Built: new look, tool bar, files/hosts side
    panel that follows the terminal's folder, status strip. Checked on Linux: all walks (walk, walk2, walk3), 32 core, 11 live (tmux 3.2a, 3.6), 32 window tests;
    independent review, findings fixed. NEXT: Windows build for the owner to try, then smart autocomplete, then the other screens
