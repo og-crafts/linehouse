@@ -1,5 +1,6 @@
 //! Linehouse core: sessions, secrets, SSH, tmux, files and tunnels. No UI and no Tauri.
 pub mod files;
+pub mod group;
 pub mod host;
 pub mod hostkeys;
 pub mod import;
@@ -7,6 +8,7 @@ pub mod keys;
 pub mod log;
 pub mod model;
 pub mod net;
+pub mod places;
 pub mod pty;
 pub mod rdp;
 pub mod servers;

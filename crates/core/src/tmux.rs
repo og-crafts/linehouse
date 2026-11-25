@@ -93,16 +93,31 @@ pub type EventSink = Arc<dyn Fn(Event) + Send + Sync>;
 pub struct Probe { pub version: String, pub native: bool, pub sessions: Vec<SessionInfo> }
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SessionInfo { pub name: String, pub windows: u32, pub attached: u32 }
+pub struct SessionInfo { pub name: String, pub windows: u32, pub attached: u32, /// Seconds since something last happened in it, by the server's clock.
+    pub idle: u64 }
 
 /// Looks for tmux. None = not installed.
 pub async fn probe(c: &Conn) -> Result<Option<Probe>> {
     let (code, out) = c.run("PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin\"; command -v tmux >/dev/null 2>&1 && tmux -V").await?;
     if code != Some(0) { return Ok(None) }
     let v = String::from_utf8_lossy(&out).trim().to_string();
-    let (_, l) = c.run("PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin\"; tmux list-sessions -F '#{session_windows} #{session_attached} #{session_name}' 2>/dev/null").await?;
-    let sessions = String::from_utf8_lossy(&l).lines().filter_map(|l| { let mut p = l.splitn(3, ' '); Some(SessionInfo { windows: p.next()?.parse().ok()?, attached: p.next()?.parse().ok()?, name: p.next()?.into() }) }).collect();
+    let (_, l) = c.run("PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin\"; date +%s; tmux list-sessions -F '#{session_windows} #{session_attached} #{session_activity} #{session_name}' 2>/dev/null").await?;
+    let l = String::from_utf8_lossy(&l); let mut l = l.lines(); let now: u64 = l.next().and_then(|x| x.trim().parse().ok()).unwrap_or(0);
+    let sessions = l.filter_map(|l| { let mut p = l.splitn(4, ' '); Some(SessionInfo { windows: p.next()?.parse().ok()?, attached: p.next()?.parse().ok()?, idle: now.saturating_sub(p.next()?.parse().ok()?), name: p.next()?.into() }) }).collect();
     Ok(Some(Probe { native: version(&v).is_some_and(|x| x >= (3, 2)), version: v, sessions }))
+}
+const PATHS: &str = "PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin\"; ";
+/// The last lines a session shows, as plain text.
+pub async fn preview(c: &Conn, name: &str) -> Result<Vec<String>> {
+    let (_, o) = c.run(&format!("{PATHS}tmux capture-pane -p -t {}", quote(&format!("={name}:"))?)).await?;
+    let t = String::from_utf8_lossy(&o); let l: Vec<String> = t.lines().map(|l| l.chars().filter(|c| !c.is_control()).take(200).collect::<String>()).collect();
+    let end = l.iter().rposition(|x| !x.trim().is_empty()).map_or(0, |i| i + 1);
+    Ok(l[end.saturating_sub(8)..end].to_vec())
+}
+/// Ends a session that is not open here.
+pub async fn end(c: &Conn, name: &str) -> Result<()> {
+    let (code, _) = c.run(&format!("{PATHS}tmux kill-session -t {}", quote(&format!("={name}"))?)).await?;
+    if code == Some(0) { Ok(()) } else { err("The server did not end it.") }
 }
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(tag = "t", rename_all = "camelCase")]

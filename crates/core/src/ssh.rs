@@ -10,8 +10,18 @@ use zeroize::Zeroizing;
 pub trait Ask: Send + Sync {
     async fn host_key(&self, host: &str, port: u16, kind: &str, fingerprint: &str) -> bool;
     /// `echo` false = hide what is typed. None = cancelled.
-    async fn secret(&self, title: &str, prompt: &str, echo: bool) -> Option<Zeroizing<String>>;
+    async fn secret(&self, q: &Question<'_>) -> Option<Zeroizing<String>>;
+    /// How far the connection has come, for the person to see.
+    fn step(&self, _host: &str, _step: Step) {}
 }
+/// `session` and `slot`: where the answer belongs when the person wants it saved. No slot = a one-time code; never saved.
+pub struct Question<'a> { pub title: &'a str, pub prompt: &'a str, pub echo: bool, pub session: &'a str, pub slot: Option<Slot> }
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Slot { Password, Passphrase }
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Step { Reached, KeyKnown, KeyAccepted, KeyRefused, AgentRefused, PasswordRefused, SignedIn }
 pub type Remotes = Arc<Mutex<HashMap<u32, (String, u16)>>>;
 pub struct Client { host: String, port: u16, known: PathBuf, ask: Arc<dyn Ask>, refused: Arc<Mutex<Option<Error>>>, remotes: Remotes, agent_ok: bool, x11: Option<[u8; 16]> }
 impl client::Handler for Client {
@@ -21,12 +31,12 @@ impl client::Handler for Client {
         let got = hostkeys::fingerprint(&key);
         let refuse = |e| { *self.refused.lock().unwrap() = Some(e); Ok(false) };
         match hostkeys::check(&self.host, self.port, &key, &self.known) {
-            Ok(Verdict::Known) => Ok(true),
+            Ok(Verdict::Known) => { self.ask.step(&self.host, Step::KeyKnown); Ok(true) }
             Ok(Verdict::Changed { expected }) => refuse(Error::HostKeyChanged { host: self.host.clone(), expected, got }),
             Ok(Verdict::Revoked) => refuse(Error::Msg(format!("The key of {} is marked as revoked.", self.host))),
             Ok(Verdict::Unknown) => {
                 if !self.ask.host_key(&self.host, self.port, key.algorithm().as_str(), &got).await { return refuse(Error::HostKeyRefused); }
-                match hostkeys::learn(&self.host, self.port, &key, &self.known) { Ok(()) => Ok(true), Err(e) => refuse(e) }
+                match hostkeys::learn(&self.host, self.port, &key, &self.known) { Ok(()) => { self.ask.step(&self.host, Step::KeyAccepted); Ok(true) } Err(e) => refuse(e) }
             }
             Err(e) => refuse(e),
         }
@@ -93,17 +103,17 @@ fn connect_depth<'a>(ctx: &'a Ctx, s: &'a Session, depth: u8) -> std::pin::Pin<B
             Some(j) => {
                 let js = (ctx.lookup)(j)?;
                 let up = connect_depth(ctx, &js, depth + 1).await?;
-                let ch = up.h.channel_open_direct_tcpip(s.host.clone(), s.port as u32, "127.0.0.1", 0).await?;
+                let ch = up.h.channel_open_direct_tcpip(s.host.clone(), s.port as u32, "127.0.0.1", 0).await?; ctx.ask.step(&s.host, Step::Reached);
                 (client::connect_stream(cfg, ch.into_stream(), cl).await, Some(up))
             }
             None => {
                 let tcp = crate::net::tcp(&s.host, s.port, &s.proxy).await?;
-                let _ = tcp.set_nodelay(true);
+                let _ = tcp.set_nodelay(true); ctx.ask.step(&s.host, Step::Reached);
                 (client::connect_stream(cfg, tcp, cl).await, None)
             }
         };
         let mut h = match r { Ok(h) => h, Err(e) => return Err(refused.lock().unwrap().take().unwrap_or(e.into())) };
-        sign_in(ctx, s, &mut h).await?;
+        sign_in(ctx, s, &mut h).await?; ctx.ask.step(&s.host, Step::SignedIn);
         Ok(Arc::new(Conn { h, remotes, session: s.clone(), x11, _via: via, shells: Default::default(), unsure: Default::default() }))
     })
 }
@@ -119,7 +129,7 @@ async fn sign_in(ctx: &Ctx, s: &Session, h: &mut Handle<Client>) -> Result<()> {
             let key = match keys::load_secret_key(&p, saved.as_ref().map(|x| x.as_str())) {
                 Ok(k) => k,
                 Err(keys::Error::KeyIsEncrypted) => {
-                    let Some(pw) = ctx.ask.secret(&p.display().to_string(), "Key passphrase", false).await else { return err("Cancelled.") };
+                    let Some(pw) = ctx.ask.secret(&Question { title: &p.display().to_string(), prompt: "Key passphrase", echo: false, session: &s.id, slot: Some(Slot::Passphrase) }).await else { return err("Cancelled.") };
                     keys::load_secret_key(&p, Some(pw.as_str()))?
                 }
                 Err(e) => return err(format!("Could not read {}: {e}", p.display())),
@@ -129,15 +139,18 @@ async fn sign_in(ctx: &Ctx, s: &Session, h: &mut Handle<Client>) -> Result<()> {
             let key = Arc::new(key);
             if let Ok(c) = keys::load_openssh_certificate(&cp) { done!(h.authenticate_openssh_cert(user, key.clone(), c).await?); }
             done!(h.authenticate_publickey(user, PrivateKeyWithHashAlg::new(key, hash)).await?);
+            ctx.ask.step(&s.host, Step::KeyRefused);
         }
         if s.use_agent && left.contains(&MethodKind::PublicKey) {
             if let Some(mut a) = agent().await {
+                let mut tried = false;
                 // Servers usually allow about six tries; leave room for a password.
                 for id in a.request_identities().await.unwrap_or_default().into_iter().take(4) {
                     let k = id.public_key().into_owned();
                     let hash = if k.algorithm().is_rsa() { rsa } else { None };
-                    if let Ok(r) = h.authenticate_publickey_with(user, k, hash, &mut a).await { done!(r); }
+                    if let Ok(r) = h.authenticate_publickey_with(user, k, hash, &mut a).await { done!(r); tried = true; }
                 }
+                if tried { ctx.ask.step(&s.host, Step::AgentRefused); }
             }
         }
     }
@@ -155,7 +168,7 @@ async fn sign_in(ctx: &Ctx, s: &Session, h: &mut Handle<Client>) -> Result<()> {
                     for p in &prompts {
                         // A saved password answers one hidden password question, once.
                         let a = match &saved { Some(v) if !used && !p.echo && p.prompt.to_lowercase().contains("password") => { used = true; v.clone() }
-                            _ => match ctx.ask.secret(&who, if p.prompt.is_empty() { &instructions } else { &p.prompt }, p.echo).await { Some(v) => v, None => return err("Cancelled.") } };
+                            _ => match ctx.ask.secret(&Question { title: &who, prompt: if p.prompt.is_empty() { &instructions } else { &p.prompt }, echo: p.echo, session: &s.id, slot: (!p.echo && prompts.len() == 1 && p.prompt.to_lowercase().contains("password")).then_some(Slot::Password) }).await { Some(v) => v, None => return err("Cancelled.") } };
                         ans.push(a.to_string());
                     }
                     r = h.authenticate_keyboard_interactive_respond(ans).await?;
@@ -164,11 +177,11 @@ async fn sign_in(ctx: &Ctx, s: &Session, h: &mut Handle<Client>) -> Result<()> {
         }
     }
     if left.contains(&MethodKind::Password) {
-        if let Some(v) = &saved { done!(h.authenticate_password(user, v.to_string()).await?); }
+        if let Some(v) = &saved { done!(h.authenticate_password(user, v.to_string()).await?); ctx.ask.step(&s.host, Step::PasswordRefused); }
         for _ in 0..2 {
             if !left.contains(&MethodKind::Password) { break }
-            let Some(v) = ctx.ask.secret(&who, "Password", false).await else { return err("Cancelled.") };
-            done!(h.authenticate_password(user, v.to_string()).await?);
+            let Some(v) = ctx.ask.secret(&Question { title: &who, prompt: "Password", echo: false, session: &s.id, slot: Some(Slot::Password) }).await else { return err("Cancelled.") };
+            done!(h.authenticate_password(user, v.to_string()).await?); ctx.ask.step(&s.host, Step::PasswordRefused);
         }
     }
     Err(Error::Auth(left.iter().map(|m| <&str>::from(m).to_string()).collect::<Vec<_>>().join(", ")))
@@ -183,6 +196,8 @@ async fn agent() -> Option<Agent> {
         keys::agent::client::AgentClient::connect_pageant().await.ok().map(|a| a.dynamic())
     }
 }
+/// How many keys the SSH agent offers; None = no agent.
+pub async fn agent_keys() -> Option<usize> { Some(agent().await?.request_identities().await.ok()?.len()) }
 impl Conn {
     pub fn closed(&self) -> bool { self.h.is_closed() }
     pub async fn bye(&self) { let _ = self.h.disconnect(russh::Disconnect::ByApplication, "", "").await; }

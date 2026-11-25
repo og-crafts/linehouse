@@ -2,7 +2,7 @@
 use crate::{err, ssh::Conn, Result};
 use russh_sftp::{client::SftpSession, protocol::OpenFlags};
 use serde::Serialize;
-use std::{path::Path, sync::{atomic::{AtomicBool, Ordering}, Arc}};
+use std::{path::Path, sync::{atomic::{AtomicBool, Ordering}, Arc}, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 #[derive(Serialize, Clone, Debug)]
@@ -10,6 +10,21 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 pub struct Entry { pub name: String, pub dir: bool, pub link: bool, pub size: u64, pub modified: u32, pub mode: u32, pub special: bool }
 pub struct Files { s: SftpSession }
 pub type Progress = Arc<dyn Fn(u64, u64) + Send + Sync>;
+/// Stops or pauses a running copy.
+#[derive(Default)]
+pub struct Stop { off: AtomicBool, hold: AtomicBool }
+impl Stop {
+    pub fn stop(&self) { self.off.store(true, Ordering::SeqCst) }
+    pub fn pause(&self, on: bool) { self.hold.store(on, Ordering::SeqCst) }
+    pub fn stopped(&self) -> bool { self.off.load(Ordering::SeqCst) }
+    /// Waits while paused; true = go on.
+    async fn go(&self) -> bool { while self.hold.load(Ordering::SeqCst) && !self.stopped() { tokio::time::sleep(Duration::from_millis(150)).await } !self.stopped() }
+}
+/// What to do with a file that is already there. `No` fails with a message that starts with "exists:".
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Over { No, Skip, Replace }
+fn there<T>(p: impl std::fmt::Display) -> Result<T> { err(format!("exists: {p} already exists.")) }
 const CHUNK: usize = 128 * 1024;
 /// Identifies a version of a file, to notice that it changed on the server.
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
@@ -58,16 +73,17 @@ impl Files {
         Ok(v)
     }
     /// A whole folder. Links are removed, never what they point to.
-    pub async fn remove_tree(&self, p: &str, stop: &AtomicBool) -> Result<()> {
+    pub async fn remove_tree(&self, p: &str, stop: &Stop) -> Result<()> {
         if matches!(p.trim_end_matches('/'), "" | "." | "..") { return err("This folder cannot be deleted here."); }
         if !self.s.symlink_metadata(p).await?.is_dir() { return self.remove(p).await; }
         let mut v = self.walk(p).await?;
         v.sort_by_key(|(r, _)| std::cmp::Reverse(r.matches('/').count()));
-        for (r, _) in v { if stop.load(Ordering::SeqCst) { return err("Stopped."); } self.remove(&join(p, &r)).await?; }
+        for (r, _) in v { if !stop.go().await { return err("Stopped."); } self.remove(&join(p, &r)).await?; }
         self.remove(p).await
     }
     /// A folder to a new local folder. Links are skipped and counted.
-    pub async fn download_tree(&self, from: &str, to: &Path, stop: &AtomicBool, pr: &Progress) -> Result<usize> {
+    pub async fn download_tree(&self, from: &str, to: &Path, over: Over, stop: &Stop, pr: &Progress) -> Result<usize> {
+        if over == Over::No && to.exists() { return there(to.display()); }
         std::fs::create_dir_all(to)?;
         let v = self.walk(from).await?; let total: u64 = v.iter().filter(|(_, e)| !e.dir && !e.link).map(|(_, e)| e.size).sum();
         let (mut at, mut skipped, mut seen) = (0, 0, std::collections::HashSet::new());
@@ -82,13 +98,15 @@ impl Files {
             if !seen.insert(r.to_lowercase()) && cfg!(any(windows, target_os = "macos")) { skipped += 1; continue }
             if e.special { skipped += 1; continue }
             let (base, p) = (at, pr.clone()); let inner: Progress = Arc::new(move |n, _| p(base + n, total));
-            self.download(&join(from, &r), &l, true, stop, &inner).await?; at += e.size;
+            if over == Over::Skip && l.exists() { at += e.size; skipped += 1; continue }
+            self.download(&join(from, &r), &l, Over::Replace, stop, &inner).await?; at += e.size;
             if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&l) { let _ = f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(e.modified as u64)); }
         }
         Ok(skipped)
     }
     /// A local folder into `to` on the server. Links are skipped and counted.
-    pub async fn upload_tree(&self, from: &Path, to: &str, stop: &AtomicBool, pr: &Progress) -> Result<usize> {
+    pub async fn upload_tree(&self, from: &Path, to: &str, over: Over, stop: &Stop, pr: &Progress) -> Result<usize> {
+        if over == Over::No && self.s.try_exists(to).await? { return there(to); }
         let (mut v, mut todo, mut skipped, mut total) = (vec![], vec![(from.to_path_buf(), to.to_string())], 0, 0u64);
         while let Some((l, r)) = todo.pop() {
             v.push((l.clone(), r.clone(), None));
@@ -101,7 +119,8 @@ impl Files {
         for (l, r, size) in v {
             match size {
                 None => if !self.s.try_exists(&r).await? { self.mkdir(&r).await? },
-                Some(z) => { let (base, p) = (at, pr.clone()); let inner: Progress = Arc::new(move |n, _| p(base + n, total)); self.upload(&l, &r, false, stop, &inner).await?; at += z; }
+                Some(z) => { if over == Over::Skip && self.s.try_exists(&r).await? { at += z; skipped += 1; continue }
+                    let (base, p) = (at, pr.clone()); let inner: Progress = Arc::new(move |n, _| p(base + n, total)); self.upload(&l, &r, over, stop, &inner).await?; at += z; }
             }
         }
         Ok(skipped)
@@ -138,8 +157,8 @@ impl Files {
         let mut f = self.s.open_with_flags(p, OpenFlags::WRITE | OpenFlags::TRUNCATE).await?;
         f.write_all(b).await?; f.shutdown().await?; Ok(())
     }
-    pub async fn download(&self, from: &str, to: &Path, overwrite: bool, stop: &AtomicBool, pr: &Progress) -> Result<()> {
-        if to.exists() && !overwrite { return err(format!("{} already exists.", to.display())); }
+    pub async fn download(&self, from: &str, to: &Path, over: Over, stop: &Stop, pr: &Progress) -> Result<()> {
+        if to.exists() { match over { Over::No => return there(to.display()), Over::Skip => return Ok(()), Over::Replace => {} } }
         let st = self.stamp(from).await?;
         let part = part_name(to);
         let mark = part.with_extension("part-stamp");
@@ -154,7 +173,7 @@ impl Files {
         r.seek(std::io::SeekFrom::Start(at)).await?;
         let mut b = vec![0; CHUNK];
         loop {
-            if stop.load(Ordering::SeqCst) { l.flush().await?; return err("Stopped."); }
+            if !stop.go().await { l.flush().await?; return err("Stopped."); }
             let n = r.read(&mut b).await?;
             if n == 0 { break }
             l.write_all(&b[..n]).await?; at += n as u64; pr(at, st.size);
@@ -167,9 +186,9 @@ impl Files {
         let _ = std::fs::remove_file(&mark);
         Ok(())
     }
-    pub async fn upload(&self, from: &Path, to: &str, overwrite: bool, stop: &AtomicBool, pr: &Progress) -> Result<()> {
+    pub async fn upload(&self, from: &Path, to: &str, over: Over, stop: &Stop, pr: &Progress) -> Result<()> {
         let exists = self.s.try_exists(to).await?;
-        if exists && !overwrite { return err(format!("{to} already exists.")); }
+        if exists { match over { Over::No => return there(to), Over::Skip => return Ok(()), Over::Replace => {} } }
         let size = std::fs::metadata(from)?.len();
         let tmp = format!("{to}.linehouse-{}", uuid::Uuid::new_v4().simple());
         let r = async {
@@ -177,7 +196,7 @@ impl Files {
             let mut w = self.s.open_with_flags(&tmp, OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE).await?;
             let (mut b, mut at) = (vec![0; CHUNK], 0u64);
             loop {
-                if stop.load(Ordering::SeqCst) { return err("Stopped."); }
+                if !stop.go().await { return err("Stopped."); }
                 let n = l.read(&mut b).await?;
                 if n == 0 { break }
                 w.write_all(&b[..n]).await?; at += n as u64; pr(at, size);

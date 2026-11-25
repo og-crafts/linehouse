@@ -68,6 +68,8 @@ pub enum TmuxMode { Auto, Always, Off }
 #[serde(rename_all = "camelCase")]
 pub struct TunnelDef {
     pub id: String,
+    #[serde(default)]
+    pub name: String,
     pub kind: TunnelKind,
     pub bind: String,
     pub bind_port: u16,

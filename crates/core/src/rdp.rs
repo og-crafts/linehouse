@@ -1,6 +1,6 @@
 //! Remote desktop (RDP) through the helper program. The password goes from the vault, or from the person's answer,
 //! straight to the helper; the window never sees it. A jump host carries the connection through a private local port.
-use crate::{err, model::{Session, TunnelDef, TunnelKind}, ssh::{Conn, Ctx}, term::{pair, Cmd, Sink, Term}, tunnel, Error, Result};
+use crate::{err, model::{Session, TunnelDef, TunnelKind}, ssh::{Conn, Ctx, Question}, term::{pair, Cmd, Sink, Term}, tunnel, Error, Result};
 use bytes::Bytes;
 use std::{path::Path, process::Stdio, sync::Arc};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -14,9 +14,9 @@ pub async fn open(ctx: &Ctx, s: &Session, via: Option<Arc<Conn>>, helper: &Path,
     if !helper.is_file() { return err("The remote desktop helper is missing from this installation."); }
     if s.user.is_empty() { return err("Enter a user name."); }
     let (domain, user) = s.user.split_once('\\').unwrap_or(("", &s.user));
-    let pw: Zeroizing<String> = match &s.password_id { Some(i) => ctx.vault.get(i)?, None => match ctx.ask.secret(&format!("{}@{}", s.user, s.host), "Password", false).await { Some(p) => p, None => return err("Cancelled.") } };
+    let pw: Zeroizing<String> = match &s.password_id { Some(i) => ctx.vault.get(i)?, None => match ctx.ask.secret(&Question { title: &format!("{}@{}", s.user, s.host), prompt: "Password", echo: false, session: &s.id, slot: None }).await { Some(p) => p, None => return err("Cancelled.") } };
     let tun = match via {
-        Some(c) => Some(tunnel::start(c, TunnelDef { id: String::new(), kind: TunnelKind::Local, bind: "127.0.0.1".into(), bind_port: 0, to_host: s.host.clone(), to_port: s.port, auto_start: false }).await?),
+        Some(c) => Some(tunnel::start(c, TunnelDef { name: String::new(), id: String::new(), kind: TunnelKind::Local, bind: "127.0.0.1".into(), bind_port: 0, to_host: s.host.clone(), to_port: s.port, auto_start: false }).await?),
         None => None,
     };
     let (host, port) = tun.as_ref().map(|t| ("127.0.0.1", t.port)).unwrap_or((&s.host, s.port));
