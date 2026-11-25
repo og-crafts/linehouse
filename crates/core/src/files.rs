@@ -190,9 +190,18 @@ impl Files {
         let exists = self.s.try_exists(to).await?;
         if exists { match over { Over::No => return there(to), Over::Skip => return Ok(()), Over::Replace => {} } }
         let size = std::fs::metadata(from)?.len();
+        self.put_from(tokio::fs::File::open(from).await?, None, size, exists, to, stop, pr).await
+    }
+    /// From a stream that must give exactly `size` bytes; a shorter one leaves nothing behind.
+    pub async fn upload_from(&self, from: impl tokio::io::AsyncRead + Unpin, size: u64, to: &str, over: Over, stop: &Stop, pr: &Progress) -> Result<()> {
+        let exists = self.s.try_exists(to).await?;
+        if exists { match over { Over::No => return there(to), Over::Skip => return Ok(()), Over::Replace => {} } }
+        self.put_from(from, Some(size), size, exists, to, stop, pr).await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn put_from(&self, mut l: impl tokio::io::AsyncRead + Unpin, exact: Option<u64>, size: u64, exists: bool, to: &str, stop: &Stop, pr: &Progress) -> Result<()> {
         let tmp = format!("{to}.linehouse-{}", uuid::Uuid::new_v4().simple());
         let r = async {
-            let mut l = tokio::fs::File::open(from).await?;
             let mut w = self.s.open_with_flags(&tmp, OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE).await?;
             let (mut b, mut at) = (vec![0; CHUNK], 0u64);
             loop {
@@ -202,6 +211,8 @@ impl Files {
                 w.write_all(&b[..n]).await?; at += n as u64; pr(at, size);
             }
             w.shutdown().await?;
+            if stop.stopped() { return err("Stopped."); }
+            if exact.is_some_and(|x| x != at) { return err("The file could not be read to its end."); }
             if self.stamp(&tmp).await?.size != at { return err("The server kept fewer bytes than were sent."); }
             if exists {
                 if let Ok(m) = self.s.metadata(to).await { if let Some(p) = m.permissions { let _ = self.chmod(&tmp, p).await; } }

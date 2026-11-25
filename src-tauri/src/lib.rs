@@ -11,7 +11,8 @@ type R<T> = Result<T, String>;
 fn s<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 enum Answer { Host(oneshot::Sender<bool>), Secret(oneshot::Sender<Option<(Zeroizing<String>, bool)>>) }
 struct Live { win: String, conn: Arc<Conn>, files: tokio::sync::OnceCell<Files> }
-struct App { dir: PathBuf, store: Store, vault: Arc<Vault>, conns: Mutex<HashMap<String, Arc<Live>>>, terms: Mutex<HashMap<String, (String, Term)>>, pids: Mutex<HashMap<String, ssh::Pid>>, tmuxes: Mutex<HashMap<String, (Tmux, Arc<Conn>)>>, servers: Mutex<HashMap<String, servers::Server>>, tunnels: Mutex<HashMap<String, (String, Tunnel)>>, syncing: Mutex<()>, launch: Mutex<Option<String>>, asks: Arc<Mutex<HashMap<String, Answer>>>, stops: Mutex<HashMap<String, Arc<Stop>>>, places: Mutex<HashMap<String, Arc<Place>>>, drops: Mutex<HashMap<String, (String, Vec<PathBuf>)>>, tag: String }
+type Dropped = (Option<tokio::io::DuplexStream>, Option<tauri::async_runtime::JoinHandle<R<()>>>);
+struct App { dir: PathBuf, store: Store, vault: Arc<Vault>, conns: Mutex<HashMap<String, Arc<Live>>>, terms: Mutex<HashMap<String, (String, Term)>>, pids: Mutex<HashMap<String, ssh::Pid>>, tmuxes: Mutex<HashMap<String, (Tmux, Arc<Conn>)>>, servers: Mutex<HashMap<String, servers::Server>>, tunnels: Mutex<HashMap<String, (String, Tunnel)>>, syncing: Mutex<()>, launch: Mutex<Option<String>>, asks: Arc<Mutex<HashMap<String, Answer>>>, stops: Mutex<HashMap<String, Arc<Stop>>>, places: Mutex<HashMap<String, Arc<Place>>>, drops: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Dropped>>>>, tag: String }
 /// `keep`: answers to save once the sign-in worked. `cell`: which terminal asks, so the question shows in it.
 struct Asker { app: AppHandle, win: String, cell: String, asks: Arc<Mutex<HashMap<String, Answer>>>, keep: Mutex<Vec<(String, Slot, Zeroizing<String>)>> }
 #[async_trait::async_trait]
@@ -252,7 +253,7 @@ fn sync_dir(a: &App) -> R<Option<PathBuf>> { Ok(a.store.doc("sync").map_err(s)?.
 /// A new window on the same sessions. It gets its own connections.
 #[tauri::command] async fn window_open(app: AppHandle, open: String) -> R<()> {
     if !open.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { return Err("Invalid id.".into()); }
-    tauri::WebviewWindowBuilder::new(&app, format!("w-{}", new_id()), tauri::WebviewUrl::App(format!("index.html?open={open}").into())).title("Linehouse").inner_size(1000., 700.).min_inner_size(480., 320.).build().map_err(s)?; Ok(())
+    tauri::WebviewWindowBuilder::new(&app, format!("w-{}", new_id()), tauri::WebviewUrl::App(format!("index.html?open={open}").into())).title("Linehouse").inner_size(1000., 700.).min_inner_size(480., 320.).disable_drag_drop_handler().build().map_err(s)?; Ok(())
 }
 #[tauri::command] fn launch(a: State<App>) -> Option<String> { a.launch.lock().unwrap().take() }
 /// `linehouse user@host`, `linehouse "session name"`.
@@ -396,17 +397,28 @@ async fn send_up(a: &App, conn: &str, from: &std::path::Path, dir: &str, over: O
     let x = if tree { f!(a, conn, f => f.download_tree(&path, &to, over, &st, &pr)) } else { f!(a, conn, f => f.download(&path, &to, over, &st, &pr)).map(|_| 0) };
     a.stops.lock().unwrap().remove(&job_id); x
 }
-/// Files dropped on the window. The paths stay here; the window only gets their names and an id.
-fn dropped(w: &tauri::Window, l: &[PathBuf], x: f64, y: f64) {
-    let a = w.state::<App>(); let id = new_id();
-    let names: Vec<String> = l.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into()).collect();
-    let mut m = a.drops.lock().unwrap(); m.retain(|_, v| v.0 != w.label()); m.insert(id.clone(), (w.label().into(), l.to_vec())); drop(m);
-    let k = w.scale_factor().unwrap_or(1.0);
-    let _ = w.emit_to(w.label(), "dropped", serde_json::json!({ "id": id, "names": names, "x": x / k, "y": y / k }));
+/// A file dropped on the window arrives in pieces: the page has its bytes, never its path.
+#[tauri::command] async fn drop_open(a: State<'_, App>, conn: String, dir: String, name: String, size: u64, over: Over, job_id: String, out: Channel<(u64, u64)>) -> R<()> {
+    let l = files(&a, &conn).await?; let to = linehouse_core::files::join(&dir, safe_name(&name).map_err(s)?);
+    let (st, pr) = job(&a, &job_id, out); let (w, r) = tokio::io::duplex(1 << 20);
+    let task = tauri::async_runtime::spawn(async move { let f = l.files.get().unwrap(); f.upload_from(r, size, &to, over, &st, &pr).await.map_err(s) });
+    a.drops.lock().unwrap().insert(job_id, Arc::new(tokio::sync::Mutex::new((Some(w), Some(task))))); Ok(())
 }
-#[tauri::command] async fn drop_upload(w: WebviewWindow, a: State<'_, App>, conn: String, drop_id: String, index: usize, dir: String, over: Over, job_id: String, out: Channel<(u64, u64)>) -> R<usize> {
-    let from = a.drops.lock().unwrap().get(&drop_id).filter(|x| x.0 == w.label()).and_then(|x| x.1.get(index).cloned()).ok_or("Drop the files again.")?;
-    send_up(&a, &conn, &from, &dir, over, &job_id, out).await
+#[tauri::command] async fn drop_chunk(a: State<'_, App>, request: Request<'_>) -> R<()> {
+    use tokio::io::AsyncWriteExt;
+    let id = request.headers().get("id").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    let InvokeBody::Raw(b) = request.body() else { return Err("Bytes expected.".into()) };
+    let d = a.drops.lock().unwrap().get(&id).cloned().ok_or("This upload has ended.")?;
+    let mut g = d.lock().await; let w = g.0.as_mut().ok_or("This upload has ended.")?;
+    w.write_all(b).await.map_err(|_| "Stopped.".to_string())
+}
+/// `ok` false: the page could not read the file. What has arrived so far is thrown away.
+#[tauri::command] async fn drop_close(a: State<'_, App>, job_id: String, ok: bool) -> R<()> {
+    let d = a.drops.lock().unwrap().remove(&job_id).ok_or("This upload has ended.")?;
+    if !ok { if let Some(x) = a.stops.lock().unwrap().get(&job_id) { x.stop() } }
+    let task = { let mut g = d.lock().await; g.0 = None; g.1.take() };
+    let r = match task { Some(t) => t.await.map_err(s)?, None => Ok(()) };
+    a.stops.lock().unwrap().remove(&job_id); r
 }
 #[tauri::command] async fn tunnel_start(a: State<'_, App>, conn: String, def: TunnelDef) -> R<(String, u16)> {
     let t = tunnel::start(live(&a, &conn)?.conn.clone(), def).await.map_err(s)?;
@@ -443,7 +455,7 @@ pub fn run() {
             app.manage(App { dir, store, vault, conns: Default::default(), pids: Default::default(), terms: Default::default(), tmuxes: Default::default(), tunnels: Default::default(), syncing: Default::default(), launch: Mutex::new(wanted(&std::env::args().collect::<Vec<_>>())), servers: Default::default(), asks: Default::default(), stops: Default::default(), places: Default::default(), drops: Default::default(), tag });
             Ok(())
         })
-        .on_window_event(|w, e| match e { tauri::WindowEvent::Destroyed => { let (app, l) = (w.app_handle().clone(), w.label().to_string()); tauri::async_runtime::spawn(close_window(app, l)); } tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) => dropped(w, paths, position.x, position.y), _ => {} })
-        .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, host_stats, git_branches, file_create, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, job_pause, place_pick, place_last, place_list, place_text, place_upload, place_download, drop_upload, group_save, group_delete, tmux_preview, tmux_end, host_known, agent_keys, key_add, key_remove, log_search, log_folder, sync_decide, tunnel_start, tunnel_stop, import_read, open_link, net_open, rdp_open, serial_ports, term_send, run_command, key_generate, key_list, key_install, tool_run, tool_dns, tool_reach, tool_wake, tool_scan, server_start, server_stop, log_list, log_read, log_delete, sync_state, sync_choose, sync_off, sync_run, window_open, launch, file_remove_tree, file_download_tree, file_upload_tree, ogc_kit::commands::update_configured, ogc_kit::commands::update_check, ogc_kit::commands::update_install])
+        .on_window_event(|w, e| if let tauri::WindowEvent::Destroyed = e { let (app, l) = (w.app_handle().clone(), w.label().to_string()); tauri::async_runtime::spawn(close_window(app, l)); })
+        .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, host_stats, git_branches, file_create, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, job_pause, place_pick, place_last, place_list, place_text, place_upload, place_download, drop_open, drop_chunk, drop_close, group_save, group_delete, tmux_preview, tmux_end, host_known, agent_keys, key_add, key_remove, log_search, log_folder, sync_decide, tunnel_start, tunnel_stop, import_read, open_link, net_open, rdp_open, serial_ports, term_send, run_command, key_generate, key_list, key_install, tool_run, tool_dns, tool_reach, tool_wake, tool_scan, server_start, server_stop, log_list, log_read, log_delete, sync_state, sync_choose, sync_off, sync_run, window_open, launch, file_remove_tree, file_download_tree, file_upload_tree, ogc_kit::commands::update_configured, ogc_kit::commands::update_check, ogc_kit::commands::update_install])
         .run(tauri::generate_context!()).expect("Linehouse could not start");
 }

@@ -24,7 +24,9 @@ class App:
             if time.time() > end: s.shot("fail"); raise AssertionError("not found: " + xp + "\n" + s.text()[:1500])
             time.sleep(.15)
     def has(s, xp): return bool(s.s_("POST", "/elements", {"using": "xpath", "value": xp}))
-    def click(s, xp, t=10): s.s_("POST", f"/element/{s.find(xp, t)}/click", {})
+    def click(s, xp, t=10):
+        try: s.s_("POST", f"/element/{s.find(xp, t)}/click", {})
+        except RuntimeError: s.shot("fail"); raise
     def btn(s, name, t=10): s.click(f"//button[normalize-space(.)='{name}' or @aria-label='{name}']", t)
     def type(s, xp, text):
         e = s.find(xp); s.s_("POST", f"/element/{e}/clear", {}); s.s_("POST", f"/element/{e}/value", {"text": text})
@@ -34,6 +36,17 @@ class App:
         s.s_("POST", "/actions", {"actions": [{"type": "key", "id": "k", "actions": acts}]})
     def ctrl(s, c):
         C = "\ue009"; s.s_("POST", "/actions", {"actions": [{"type": "key", "id": "k", "actions": [{"type": "keyDown", "value": C}, {"type": "keyDown", "value": c}, {"type": "keyUp", "value": c}, {"type": "keyUp", "value": C}]}]})
+    def pick(s, xp, v):
+        e = s.find(xp); s.js("const s=arguments[0];Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,arguments[1]);s.dispatchEvent(new Event('change',{bubbles:true}))", {K: e}, v)
+    def host(s, name, kind="SSH", key="~/.ssh/id_ed25519", log=False, **f):
+        """Makes a session on the New session page and leaves Home in front."""
+        s.btn("New session"); P = "//section[@aria-label='New session']"; s.click(P + f"//button[normalize-space(.)='{kind}']")
+        for k, v in f.items(): s.type(P + f"//label[starts-with(normalize-space(.),'{k.replace('_', ' ')}')]/input", v)
+        s.type(P + "//label[starts-with(.,'Name')]/input", name)
+        if kind == "SSH" and key: s.find(P + f"//option[@value='{key}']"); s.pick(P + "//label[starts-with(.,'Sign in with')]/select", key)
+        if log: s.click(P + "//summary"); s.click(P + "//label[contains(.,'Keep a log')]/input")
+        s.btn("Save only"); s.find(f"//button[@aria-label='Connect {name}']")
+    def open(s, name): s.click("//button[normalize-space(.)='Home']"); s.btn(f"Connect {name}")
     def text(s): return s.js("return document.body.innerText")
     def wait(s, fn, t=15, what=""):
         end = time.time() + t

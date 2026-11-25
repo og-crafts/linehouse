@@ -277,6 +277,7 @@ async fn folders_keys_and_x11() {
     c.run(&format!("ln -s /etc {r}/link")).await.unwrap();
     assert_eq!(f.download_tree(&r, &d.path().join("down"), Over::No, &st, &pr).await.unwrap(), 1);
     assert_eq!(std::fs::read(d.path().join("down/a/b/y")).unwrap(), vec![9u8; 300_000]);
+    f.upload_from(&b"abc"[..], 3, &format!("{r}/s"), Over::No, &st, &pr).await.unwrap(); assert!(f.upload_from(&b"ab"[..], 3, &format!("{r}/t"), Over::No, &st, &pr).await.is_err() && !f.list(&r).await.unwrap().iter().any(|e| e.name.starts_with('t') || e.name.contains("linehouse-")));
     f.remove_tree(&r, &st).await.unwrap(); assert!(f.list(&r).await.is_err()); assert!(f.list("/etc").await.unwrap().len() > 5);
     assert!(f.remove_tree("/", &st).await.is_err());
     let k = d.path().join("new"); let line = linehouse_core::keys::generate(&k, "t", "").unwrap();

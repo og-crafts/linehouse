@@ -22,9 +22,9 @@ def common(kind):
     a.keys("git s"); see("git status"); a.keys("ta" + TAB); time.sleep(1); l = [x for x in term().replace("\xa0", " ").split("\n") if "git s" in x][-1]; assert l.rstrip().endswith(("git sta", "git stash", "git status")), l; clear(); print(kind, "Tab on letters still in flight ok")
     a.keys("git sta"); see("git status"); a.keys("x"); none(.8); a.keys("\ue003"); see("git status"); clear()
 try:
-    a.btn("New session"); a.type("//label[starts-with(.,'Host')]/input", "127.0.0.1"); a.type("//label[starts-with(.,'Port')]/input", "2231"); a.type("//label[starts-with(.,'User')]/input", "tess"); a.type("//label[starts-with(.,'Name')]/input", "lab"); a.type("//label[starts-with(.,'Private key')]/input", "~/.ssh/id_ed25519"); a.btn("Save")
-    a.btn("lab"); a.btn("Trust and connect", 20); a.btn("Plain shell", 20); time.sleep(2); common("shell")
+    a.host("lab", Host="127.0.0.1", Port="2231", User="tess")
+    a.open("lab"); a.btn("Trust and connect", 20); a.btn("Plain shell", 20); time.sleep(2); common("shell")
     time.sleep(2.5); f = glob.glob(H + "/**/history.json", recursive=True); t = open(f[0]).read(); assert "API_TOKEN" not in t and "abc123" not in t and "remem" in t, t; print("no secret kept; file mode", oct(os.stat(f[0]).st_mode & 0o777))
-    a.keys("git st"); see("git status"); a.btn("Off for this host"); none(.5); clear(); a.keys("git st"); none(); clear(); a.btn("Settings"); time.sleep(.5); a.shot("a-settings"); a.js("[...document.querySelectorAll('dialog button')].find(x=>x.textContent==='Suggest again on every host').click()"); a.btn("Done"); a.js("document.querySelector('.xt.on textarea').focus()"); a.keys("git st"); see("git status"); clear(); print("off and on ok")
+    a.keys("git st"); see("git status"); a.btn("Off for this host"); none(.5); clear(); a.keys("git st"); none(); clear(); a.btn("Settings"); time.sleep(.5); a.shot("a-settings"); a.btn("Suggest again on every host"); a.btn("Close Settings"); a.js("document.querySelector('.xt.on textarea').focus()"); a.keys("git st"); see("git status"); clear(); print("off and on ok")
     a.btn("Hosts"); a.click("//nav//button[normalize-space(.)='lab']"); a.click("//div[contains(@class,'page') and not(contains(@class,'hidden'))]//button[starts-with(normalize-space(.),'Start')]", 20); a.find("//span[contains(.,'tmux: linehouse')]"); time.sleep(2); common("tmux")
 finally: a.close()

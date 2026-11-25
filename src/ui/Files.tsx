@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { invoke } from '@tauri-apps/api/core'
 import { call, channel, dropped, hold, release, type Entry, type Stamp } from '../core/api'
 import { arrange, cdLine, when, type Sort } from '../core/host'
 import { perms, size } from '../core/text'
@@ -10,7 +10,7 @@ const join = (d: string, n: string) => (d.endsWith('/') ? d + n : `${d}/${n}`)
 interface Job { id: string; name: string; at: number; of: number; err?: string }
 /** The server's files. With `follow`, the folder moves with the terminal; moving around here never moves the terminal. */
 export function Files({ session, label, color, cwd, follow, setFollow, hidden, setHidden, type, link, edit }: { edit(d: Doc): void; session: string; label: string; color: string; cwd: string; follow: boolean; setFollow(v: boolean): void; hidden: boolean; setHidden(v: boolean): void; type(text: string): void; /** The terminal's connection: a new one means the host is back. */ link: string }) {
-  const [conn, setConn] = useState(''), [dir, setDir] = useState(''), [list, setList] = useState<Entry[]>([]), [err, setErr] = useState(''), [sel, setSel] = useState(''), [jobs, setJobs] = useState<Job[]>([]), [over, setOver] = useState(false), root = useRef<HTMLElement>(null)
+  const [conn, setConn] = useState(''), [dir, setDir] = useState(''), [list, setList] = useState<Entry[]>([]), [err, setErr] = useState(''), [sel, setSel] = useState(''), [jobs, setJobs] = useState<Job[]>([]), [over, setOver] = useState(false)
   const [sort, setSort] = useState<Sort>({ by: 'name', down: false })
   const [again, setAgain] = useState(0), turn = useRef(0), went = useRef('')
   useEffect(() => { const f = (s: string) => { if (s === session) { setConn(''); setErr('The connection dropped. Files come back with it.') } }; dropped.add(f); return () => { dropped.delete(f) } }, [session])
@@ -42,29 +42,37 @@ export function Files({ session, label, color, cwd, follow, setFollow, hidden, s
     try { const r = await call<unknown>(cmd, { conn, jobId: id, out: channel<[number, number]>(([at, of]) => patch({ at, of })), ...args }); setJobs((j) => j.filter((x) => x.id !== id)); return r } catch (e) { patch({ err: String(e).replace(/^exists: /, '') }) }
   }
   const open = async (e: Entry) => { if (e.dir) return void load(join(dir, e.name)); try { const p = join(dir, e.name); const [text, was] = await call<[string, Stamp]>('file_read', { conn, path: p }); { const crlf = /\r\n/.test(text) && !/[^\r]\n/.test(text); edit({ path: p, text: crlf ? text.replace(/\r\n/g, '\n') : text, was, crlf }) } } catch (x) { ui.notify(String(x)) } }
-  // Files dropped on the panel. The core keeps their paths; only names come here.
-  const drop = useRef<(d: { id: string; names: string[] }) => void>(() => {})
-  drop.current = async (d) => {
-    const to = dir
-    if (!conn || !to) return ui.notify('Not connected.')
-    if (!(await ui.confirm(`Upload to ${label}?`, `${d.names.slice(0, 20).join('\n')}${d.names.length > 20 ? `\nand ${d.names.length - 20} more` : ''}\n\ninto ${to}`, 'Upload'))) return
-    for (const [index, name] of d.names.entries()) {
-      const there = list.some((x) => x.name === name)
-      if (there && !(await ui.confirm(`Replace ${name}?`, `It is already in ${to}.`, 'Replace', true))) continue
-      await run('drop_upload', name, { dropId: d.id, index, dir: to, over: there ? 'replace' : 'no' })
+  // Dropped files come as bytes: the page never learns where they were.
+  const dropped2 = async (files: File[]) => {
+    const to = dir, c = conn
+    if (!c || !to) return ui.notify('Not connected.')
+    if (!files.length || !(await ui.confirm(`Upload to ${label}?`, `${files.slice(0, 20).map((f) => f.name).join('\n')}${files.length > 20 ? `\nand ${files.length - 20} more` : ''}\n\ninto ${to}`, 'Upload'))) return
+    for (const f of files) {
+      const there = list.some((x) => x.name === f.name)
+      if (there && !(await ui.confirm(`Replace ${f.name}?`, `It is already in ${to}.`, 'Replace', true))) continue
+      const id = crypto.randomUUID(), patch = (p: Partial<Job>) => setJobs((j) => j.map((x) => (x.id === id ? { ...x, ...p } : x)))
+      setJobs((j) => [...j, { id, name: f.name, at: 0, of: f.size }])
+      try {
+        await call('drop_open', { conn: c, dir: to, name: f.name, size: f.size, over: there ? 'replace' : 'no', jobId: id, out: channel<[number, number]>(([at, of]) => patch({ at, of })) })
+        let ok = true
+        // The reason of a stop comes from closing it, not from the piece that could not be written.
+        try { for (let i = 0; i < f.size; i += 262144) await invoke('drop_chunk', new Uint8Array(await f.slice(i, i + 262144).arrayBuffer()), { headers: { id } }) } catch { ok = false }
+        await call('drop_close', { jobId: id, ok }); setJobs((j) => j.filter((x) => x.id !== id))
+      } catch (x) { patch({ err: String(x).replace(/^exists: /, '') }) }
     }
     void load()
   }
-  useEffect(() => {
-    const win = getCurrentWebviewWindow(), hit = (x: number, y: number) => { const el = document.elementFromPoint(x, y); return !!el && !!root.current?.contains(el) }
-    const offs = [win.listen<{ id: string; names: string[]; x: number; y: number }>('dropped', (e) => { setOver(false); if (hit(e.payload.x, e.payload.y)) drop.current(e.payload) }),
-      win.listen<{ position: { x: number; y: number } }>('tauri://drag-over', (e) => setOver(hit(e.payload.position.x / devicePixelRatio, e.payload.position.y / devicePixelRatio))), win.listen('tauri://drag-leave', () => setOver(false))]
-    return () => { for (const o of offs) void o.then((f) => f()) }
-  }, [])
+  const onDrop = (x: React.DragEvent) => {
+    if (![...x.dataTransfer.types].includes('Files')) return
+    x.preventDefault(); setOver(false)
+    const folder = [...x.dataTransfer.items].some((i) => i.webkitGetAsEntry?.()?.isDirectory), files = [...x.dataTransfer.files]
+    if (folder) return ui.notify('Folders cannot be dropped. Use Upload folder.')
+    void dropped2(files)
+  }
   const e = list.find((x) => x.name === sel), shown = arrange(list, sort, hidden)
   const head = (by: Sort['by'], t: string, c: string) => <button className={c} aria-label={`${t}, ${sort.by === by ? (sort.down ? 'sorted down' : 'sorted up') : 'not sorted'}`} onClick={() => setSort({ by, down: sort.by === by && !sort.down })}>{t}{sort.by === by ? (sort.down ? ' ↓' : ' ↑') : ''}</button>
   return (
-    <section ref={root} className={over ? 'files over2' : 'files'} aria-label="Remote files">
+    <section onDragOver={(x) => { if ([...x.dataTransfer.types].includes('Files')) { x.preventDefault(); setOver(true) } }} onDragLeave={(x) => { if (!x.currentTarget.contains(x.relatedTarget as Node)) setOver(false) }} onDrop={onDrop} className={over ? 'files over2' : 'files'} aria-label="Remote files">
       <div className="fhead"><span aria-hidden className="dot" style={{ background: color }} /><b>{label}</b><span className="muted">SFTP</span></div>
       <div className="acts" role="toolbar" aria-label="File actions">
         <IconBtn n="home" label="Home folder" disabled={!conn || !dir} onClick={() => void call<string>('file_real', { conn, path: '.' }).then(load, (x) => setErr(String(x)))} /><IconBtn n="refresh" label="Refresh" disabled={!conn || !dir} onClick={() => void load()} />

@@ -11,7 +11,7 @@ button:disabled{opacity:.45;cursor:default}
 .primary,button.primary:hover:not(:disabled){background:var(--primary-strong);border-color:transparent;color:var(--on-primary);font-weight:600}
 button.primary:hover:not(:disabled){filter:brightness(1.06)}
 .danger{color:var(--danger)}
-.warn,[aria-pressed=true]{color:var(--link)}
+.warn,[aria-pressed=true]:not(.primary){color:var(--link)}
 .icon,.flat,.ic,.tool{border-color:transparent;background:none}
 .icon:hover:not(:disabled),.flat:hover:not(:disabled),.ic:hover:not(:disabled),.tool:hover:not(:disabled){border-color:transparent;background:var(--raised)}
 .icon{padding:2px 8px}
@@ -246,7 +246,7 @@ button.li:hover:not(:disabled),.li.on{background:var(--raised);border-color:var(
 .hrow .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hst{flex:0 1 200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hrow .track{left:9px;width:5px}
-.hrow .stop{left:2px;width:19px;height:19px;margin-top:-10px;border-width:4px}
+.hrow .stop{left:4px;width:16px;height:16px;margin-top:-8px;border-width:4px}
 .hosts h3{display:flex;align-items:center}
 .hosts h3 .ic{opacity:0;width:24px;height:24px}
 .hosts h3:hover .ic,.hosts h3 .ic:focus-visible{opacity:1}
@@ -307,11 +307,11 @@ mark{background:var(--primary-strong);color:var(--on-primary)}
 .is,.was{position:absolute;inset:0}
 .was{opacity:.45}
 .fill{position:absolute;inset:0}
-.veil{position:absolute;inset:0;z-index:6;display:grid;place-items:center;overflow:auto;padding:24px;background:var(--scrim)}
+.veil{position:absolute;inset:0;z-index:var(--z-panel);display:grid;place-items:center;overflow:auto;padding:24px;background:var(--scrim)}
 .box{width:100%;max-width:600px;padding:24px;background:var(--surface);border:1px solid var(--outline);border-radius:var(--r-panel);box-shadow:var(--shadow);gap:12px}
 .box p{margin:0}
 .box .bar{margin-top:4px}
-.lostBar{position:absolute;left:0;right:0;top:0;z-index:6;display:flex;align-items:center;gap:8px;padding:8px 16px;background:var(--primary-strong);color:var(--on-primary)}
+.lostBar{position:absolute;left:0;right:0;top:0;z-index:var(--z-panel);display:flex;align-items:center;gap:8px;padding:8px 16px;background:var(--primary-strong);color:var(--on-primary)}
 .lostBar button,.lostBar button:hover:not(:disabled){background:none;border-color:currentColor}
 .mid.fill{background:var(--term)}
 .resume{width:100%;max-width:1000px;padding:24px 32px;align-self:start}

@@ -13,7 +13,7 @@ it('damaged saved tabs are left out', () => {
   expect(readTabs(null)).toEqual([]); expect(readTabs([{ tree: leaf('zz'), at: 'zz', items }])).toEqual([])
   expect(readTabs([{ tree: { t: 'row', kids: [leaf('a'), leaf('a')], share: [.5, .5] }, at: 'a', items }])).toEqual([])
   expect(readTabs([{ tree: leaf('a'), at: 'gone', items }])[0].at).toBe('a')
-  expect(readWorkspaces([{ id: 1 }, { id: 'x', name: 'w', tabs: 'no' }])).toEqual([{ id: 'x', name: 'w', tabs: [] }])
+  expect(readWorkspaces([{ id: 1 }, { id: 'x', name: 'w', tabs: 'no' }])).toEqual([{ id: 'x', name: 'w', tabs: [], tunnels: [] }])
 })
 it('highlight rules', () => {
   const { rules, bad } = readRules('error = #ff0000\n/\\b5\\d\\d\\b/=#00ff00\nnonsense\n/(/ = #000000\n/x*/ = #111111')
