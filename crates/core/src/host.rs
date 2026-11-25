@@ -17,21 +17,19 @@ echo @net; cat /proc/net/dev; echo @disk; df -Pk / 2>/dev/null"#;
 const SHELLS: &str = r#"p=$$; n=0; while [ "$n" -lt 8 ]; do n=$((n+1)); read -r s </proc/$p/stat || exit 3; s=${s##*) }; set -- $s; p=$2; read -r c </proc/$p/comm || exit 3
 case "$c" in sshd*) break;; esac; [ "$p" -gt 1 ] || exit 3; done
 for f in /proc/[0-9]*/stat; do { read -r s <"$f"; } 2>/dev/null || continue; i=${s%% *}; s=${s##*) }; set -- $s; [ "$2" = "$p" ] && [ "$5" != 0 ] && echo "$i"; done; exit 0"#;
-/// The sign-in shell may not be a POSIX one, so the text goes through sh.
-fn sh(text: &str) -> String { format!("sh -c '{}'", text.replace('\'', "'\\''")) }
 
 impl Conn {
     /// Process numbers of the shells this connection runs on a terminal.
     pub(crate) async fn shell_pids(&self) -> Option<Vec<u32>> {
-        let (code, out) = self.run_for(&sh(SHELLS), Duration::from_secs(8)).await.ok()?;
+        let (code, out) = self.script(SHELLS, Duration::from_secs(8)).await.ok()?;
         if code != Some(0) { return None }
         Some(String::from_utf8_lossy(&out).lines().filter_map(|l| l.trim().parse().ok()).collect())
     }
     pub async fn stats(&self, pid: Option<u32>) -> Result<Option<Stats>> {
         let t = std::time::Instant::now();
-        let reply = match tokio::time::timeout(Duration::from_secs(8), self.h.send_ping()).await { Ok(Ok(())) => t.elapsed().as_millis() as u32, _ => 0 };
+        let reply = match tokio::time::timeout(Duration::from_secs(8), self.h.send_ping()).await { Ok(Ok(())) => (t.elapsed().as_millis() as u32).max(1), _ => 0 };
         let cwd = pid.map(|p| format!("\necho @cwd; readlink /proc/{p}/cwd")).unwrap_or_default();
-        let (_, out) = self.run_for(&sh(&format!("{READ}{cwd}\nexit 0")), Duration::from_secs(8)).await?;
+        let (_, out) = self.script(&format!("{READ}{cwd}\nexit 0"), Duration::from_secs(8)).await?;
         Ok(parse(&String::from_utf8_lossy(&out)).map(|s| Stats { reply_ms: reply, ..s }))
     }
 }

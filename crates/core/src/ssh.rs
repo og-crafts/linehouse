@@ -62,7 +62,7 @@ impl client::Handler for Client {
         Ok(())
     }
 }
-pub struct Conn { pub h: Handle<Client>, pub remotes: Remotes, pub session: Session, x11: Option<[u8; 16]>, _via: Option<Arc<Conn>>, shells: Arc<tokio::sync::Mutex<std::collections::HashSet<u32>>> }
+pub struct Conn { pub h: Handle<Client>, pub remotes: Remotes, pub session: Session, x11: Option<[u8; 16]>, _via: Option<Arc<Conn>>, shells: Arc<tokio::sync::Mutex<std::collections::HashSet<u32>>>, unsure: Arc<std::sync::atomic::AtomicBool> }
 /// The process behind a plain shell, once known.
 pub type Pid = Arc<std::sync::OnceLock<u32>>;
 pub struct Ctx { pub known: PathBuf, pub vault: Arc<Vault>, pub ask: Arc<dyn Ask>, pub lookup: Arc<dyn Fn(&str) -> Result<Session> + Send + Sync> }
@@ -104,7 +104,7 @@ fn connect_depth<'a>(ctx: &'a Ctx, s: &'a Session, depth: u8) -> std::pin::Pin<B
         };
         let mut h = match r { Ok(h) => h, Err(e) => return Err(refused.lock().unwrap().take().unwrap_or(e.into())) };
         sign_in(ctx, s, &mut h).await?;
-        Ok(Arc::new(Conn { h, remotes, session: s.clone(), x11, _via: via, shells: Default::default() }))
+        Ok(Arc::new(Conn { h, remotes, session: s.clone(), x11, _via: via, shells: Default::default(), unsure: Default::default() }))
     })
 }
 async fn sign_in(ctx: &Ctx, s: &Session, h: &mut Handle<Client>) -> Result<()> {
@@ -192,9 +192,15 @@ impl Conn {
         // Dropping the channel closes it.
         match tokio::time::timeout(limit, self.run_free(cmd)).await { Ok(r) => r, Err(_) => err("The server did not answer in time.") }
     }
-    async fn run_free(&self, cmd: &str) -> Result<(Option<u32>, Vec<u8>)> {
+    /// A POSIX script, given to sh on its input: whatever the sign-in shell is, it only sees the word sh.
+    pub async fn script(&self, text: &str, limit: Duration) -> Result<(Option<u32>, Vec<u8>)> {
+        match tokio::time::timeout(limit, self.run_fed("sh", Some(text))).await { Ok(r) => r, Err(_) => err("The server did not answer in time.") }
+    }
+    async fn run_free(&self, cmd: &str) -> Result<(Option<u32>, Vec<u8>)> { self.run_fed(cmd, None).await }
+    async fn run_fed(&self, cmd: &str, input: Option<&str>) -> Result<(Option<u32>, Vec<u8>)> {
         let mut ch = self.h.channel_open_session().await?;
         ch.exec(true, cmd).await?;
+        if let Some(t) = input { ch.data_bytes(format!("{t}\n")).await?; ch.eof().await?; }
         let (mut out, mut code) = (vec![], None);
         while let Some(m) = ch.wait().await {
             match m { ChannelMsg::Data { data } => { let n = data.len().min((1usize << 20).saturating_sub(out.len())); out.extend_from_slice(&data[..n]) }, ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status), _ => {} }
@@ -205,7 +211,10 @@ impl Conn {
     /// Also finds the shell's process, so the folder it is in can be read later.
     pub async fn shell_pid(self: &Arc<Self>, cols: u16, rows: u16, sink: Sink) -> Result<(Term, Pid)> {
         // One at a time: the new process is told from the ones already known.
-        let mut known = self.shells.clone().lock_owned().await;
+        // A slow search never holds up another shell for long; that one then goes without a known process.
+        use std::sync::atomic::Ordering::SeqCst;
+        let known = tokio::time::timeout(Duration::from_secs(2), self.shells.clone().lock_owned()).await.ok();
+        if known.is_none() { self.unsure.store(true, SeqCst); }
         let ch = self.h.channel_open_session().await?;
         if self.session.agent_forward { let _ = ch.agent_forward(false).await; }
         if let Some(c) = self.x11 { ch.request_x11(false, false, crate::x11::PROTO, crate::x11::hex(&c), 0).await?; }
@@ -216,17 +225,21 @@ impl Conn {
         let (mut r, w) = ch.split();
         let keep = self.clone();
         let pid = Pid::default();
-        let (c, found) = (self.clone(), pid.clone());
+        let (c, found, unsure) = (self.clone(), pid.clone(), self.unsure.clone());
         tokio::spawn(async move {
+            let Some(mut known) = known else { return };
             for wait in [150, 400, 1200] {
                 tokio::time::sleep(Duration::from_millis(wait)).await;
-                let Some(l) = c.shell_pids().await else { return };
+                // Once one shell could not be told apart, later ones cannot be either.
+                if unsure.load(SeqCst) { return }
+                let Some(l) = c.shell_pids().await else { break };
                 let new: Vec<u32> = l.iter().copied().filter(|p| !known.contains(p)).collect();
                 known.retain(|p| l.contains(p));
                 // Two at once means we cannot tell which is ours.
                 if let [p] = new[..] { known.insert(p); let _ = found.set(p); return }
-                if !new.is_empty() { known.extend(new); return }
+                if !new.is_empty() { break }
             }
+            unsure.store(true, SeqCst);
         });
         if !self.session.start_command.is_empty() { w.data_bytes(format!("{}\n", self.session.start_command)).await?; }
         let wt = tokio::spawn(async move {

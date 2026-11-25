@@ -12,5 +12,5 @@ try:
     new("rdp", "win", Host="127.0.0.1", Port="3390", User="tess")
     a.btn("win"); a.type("//dialog//input", "tess-password"); a.btn("Continue"); a.wait(lambda: "1024 × 768" in a.text() or " × " in a.text(), 20, "picture"); time.sleep(2)
     c = a.find("//canvas"); a.s_("POST", f"/element/{c}/click", {}); time.sleep(.5); a.keys("hello rdp"); time.sleep(3); a.shot("r1"); print("picture", a.js("const c=document.querySelector('canvas');return [c.width,c.height]"))
-    a.click("//span[contains(@class,'tab on')]/button[2]"); a.btn("win"); a.type("//dialog//input", "wrong"); a.btn("Continue"); a.wait(lambda: "LOGON_FAILURE" in a.text(), 20, "refusal"); print("wrong password refused"); a.shot("r2")
+    a.click("//span[contains(@class,'tab on')]/button[2]"); a.btn("Hosts"); a.click("//nav//button[normalize-space(.)='win']"); a.type("//dialog//input", "wrong"); a.btn("Continue"); a.wait(lambda: "LOGON_FAILURE" in a.text(), 20, "refusal"); print("wrong password refused"); a.shot("r2")
 finally: a.close()

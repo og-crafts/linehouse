@@ -7,7 +7,7 @@ export interface Entry { name: string; dir: boolean; link: boolean; size: number
 export interface Stamp { size: number; modified: number }
 export type TNode = { t: 'pane'; id: number; w: number; h: number } | { t: 'row' | 'col'; w: number; h: number; kids: TNode[] }
 export interface TWindow { id: number; name: string; active: boolean; zoomed: boolean; activePane: number; layout: TNode }
-export type TEvent = { t: 'windows'; session: string; windows: TWindow[] } | { t: 'exit'; why: string; lost: boolean }
+export type TEvent = { t: 'windows'; session: string; windows: TWindow[] } | { t: 'path'; pane: number; path: string } | { t: 'exit'; why: string; lost: boolean }
 export type Action = { t: 'split'; pane: number; down: boolean } | { t: 'newWindow' } | { t: 'killPane'; pane: number } | { t: 'killWindow'; window: number } | { t: 'selectPane'; pane: number } | { t: 'selectWindow'; window: number } | { t: 'zoom'; pane: number } | { t: 'resizePane'; pane: number; w: number; h: number } | { t: 'renameWindow'; window: number; name: string } | { t: 'killSession' } | { t: 'detach' }
 export type Ask = { id: string; t: 'host'; host: string; port: number; kind: string; fingerprint: string } | { id: string; t: 'secret'; title: string; prompt: string; echo: boolean }
 export type TermMsg = { k: 'data' | 'reset'; b: Uint8Array } | { k: 'exit'; why: string }
@@ -16,6 +16,17 @@ export function decode(raw: ArrayBuffer | number[]): TermMsg {
   return u[0] === 2 ? { k: 'exit', why: new TextDecoder().decode(u.subarray(1)) } : { k: u[0] === 1 ? 'reset' : 'data', b: u.subarray(1) }
 }
 export const call = <T = void>(cmd: string, args: Record<string, unknown> = {}) => invoke<T>(cmd, args)
+/** What is still to be sent to each terminal. One request at a time each: two in flight can overtake each other. */
+const typed = new Map<string, string>()
+export function typeTo(id: string, data: string) {
+  const waiting = typed.get(id)
+  if (waiting !== undefined) return void typed.set(id, waiting + data)
+  typed.set(id, '')
+  void (async () => {
+    try { for (let d = data; d; d = typed.get(id) ?? '') { typed.set(id, ''); await call('term_write', { id, data: d }) } } catch { /* the terminal has ended; its view says so */ }
+    typed.delete(id)
+  })()
+}
 export function out(on: (m: TermMsg) => void) { const c = new Channel<ArrayBuffer | number[]>(); c.onmessage = (m) => on(decode(m)); return c }
 export function channel<T>(on: (m: T) => void) { const c = new Channel<T>(); c.onmessage = on; return c }
 

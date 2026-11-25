@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { call, out, type TermMsg } from '../core/api'
+import { call, out, typeTo, type TermMsg } from '../core/api'
 import { cleanPaste, pasteRisk } from '../core/text'
 import { hits, readRules } from '../core/extra'
 import { ui, type Prefs } from './state'
@@ -53,7 +53,7 @@ export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0 }: { src:
     t.resize(size.cols, size.rows)
     live.current.open(t.cols, t.rows, out(on)).then((x) => { if (gone) void call('term_close', { id: x }); else { id.current = x; ack(0); if (!src.fixed && (t.cols !== size.cols || t.rows !== size.rows)) void call('term_resize', { id: x, cols: t.cols, rows: t.rows }) } }, (e) => { if (!gone) live.current.onExit(String(e)) })
     const subs = [
-      t.onData((d) => { if (live.current.onInput) live.current.onInput(d); else if (id.current) void call('term_write', { id: id.current, data: d }).catch(() => {}) }),
+      t.onData((d) => { if (live.current.onInput) live.current.onInput(d); else if (id.current) typeTo(id.current, d) }),
       t.onResize(({ cols, rows }) => { if (id.current && !live.current.fixed) void call('term_resize', { id: id.current, cols, rows }).catch(() => {}) }),
       t.onSelectionChange(() => { if (pr.current.copyOnSelect && t.hasSelection()) void navigator.clipboard.writeText(t.getSelection()).catch(() => {}) }),
     ]

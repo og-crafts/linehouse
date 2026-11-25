@@ -1,11 +1,14 @@
 import type React from 'react'
 import { call } from '../core/api'
-export interface Prefs { theme: 'harbor' | 'dawn'; font: string; fontSize: number; scrollback: number; pasteWarn: boolean; copyOnSelect: boolean; screenReader: boolean; idleLock: number; highlights: string; rightClickPaste: boolean; reopen: boolean }
-export const PREFS: Prefs = { theme: 'harbor', font: '"JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace', fontSize: 14, scrollback: 10000, pasteWarn: true, copyOnSelect: false, screenReader: false, idleLock: 15, highlights: '', rightClickPaste: false, reopen: false }
+export const LOOKS = { graphite: 'Graphite night', 'graphite-day': 'Graphite day', grove: 'Grove night', 'grove-day': 'Grove day' } as const
+export type Look = keyof typeof LOOKS
+export interface Prefs { theme: Look; font: string; fontSize: number; scrollback: number; pasteWarn: boolean; copyOnSelect: boolean; screenReader: boolean; idleLock: number; highlights: string; rightClickPaste: boolean; reopen: boolean; side: boolean; follow: boolean; hidden: boolean; status: boolean }
+export const PREFS: Prefs = { theme: 'graphite', font: '"JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace', fontSize: 14, scrollback: 10000, pasteWarn: true, copyOnSelect: false, screenReader: false, idleLock: 15, highlights: '', rightClickPaste: false, reopen: false, side: true, follow: true, hidden: false, status: true }
 export function readPrefs(v: unknown): Prefs {
   const o = { ...PREFS }, x = (v ?? {}) as Record<string, unknown>
   for (const k of Object.keys(PREFS) as (keyof Prefs)[]) if (typeof x[k] === typeof PREFS[k]) (o as Record<string, unknown>)[k] = x[k]
-  o.fontSize = Math.min(40, Math.max(8, o.fontSize)); o.scrollback = Math.min(200000, Math.max(0, Math.round(o.scrollback))); o.idleLock = Math.min(1440, Math.max(0, Math.round(o.idleLock))); if (o.theme !== 'dawn') o.theme = 'harbor'
+  o.fontSize = Math.min(40, Math.max(8, o.fontSize)); o.scrollback = Math.min(200000, Math.max(0, Math.round(o.scrollback))); o.idleLock = Math.min(1440, Math.max(0, Math.round(o.idleLock))); // The first looks had other names.
+  if (!Object.hasOwn(LOOKS, o.theme)) o.theme = (o.theme as string) === 'dawn' ? 'graphite-day' : 'graphite'
   return o
 }
 /** Filled in by App: lets code outside React ask and tell. */

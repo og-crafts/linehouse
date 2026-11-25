@@ -4,6 +4,17 @@ Private repo og-crafts/linehouse (since 2026-11-25). Named Linehouse by the owne
 Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 
 ## Resume here (2026-11-25)
+0. **Workbench redesign, branch `feature/workbench` (local, not pushed).** Owner approved the design (graphite default, Grove as second look):
+   https://claude.ai/artifact/H6JyjprscsnKyN865GrpQN, copy in `../docs/design-2026-11-25`. Built: new look, tool bar, files/hosts side
+   panel that follows the terminal's folder, status strip. Checked on Linux: all walks (walk, walk2, walk3), 32 core, 11 live (tmux 3.2a, 3.6), 32 window tests;
+   independent review, findings fixed. NEXT: Windows build for the owner to try, then smart autocomplete, then the other screens
+   (Home tab, new-session page, two-sided files, tunnels, run on many, group settings, logs, settings still the old dialogs, restyled).
+   How it works: plain shell folder = /proc/<pid>/cwd of the shell found under this connection's sshd (`crates/core/src/host.rs`), tmux
+   = `refresh-client -B` (nothing is typed into a shell). Hide side = Ctrl+Shift+B (Ctrl+B is tmux's own key). Known limits: after
+   `sudo -i`/`su`/nested ssh the folder of the first shell shows; status only for Linux servers, no per-host off switch;
+   `cd here` types the line wherever the terminal is, Enter is the person's. Fixed on the way: keys could overtake each other
+   (`typeTo`), keys typed before a shell opened were lost, a reconnect asked about tmux again.
+   Open: `tmux_slow_pane_recovers` lost one line once on tmux 3.2a under heavy load, with and without this branch.
 1. Code: `~/projects/outreach/app` (branch main = https://github.com/og-crafts/linehouse, private). Board:
    OG Crafts workspace, board "Linehouse" (see CLAUDE.md), plus a card on "Apps".
 2. First CI run (45539741636): window tests, Rust tests and tmux 3.2a/3.4/3.6 green; installers built for Windows, macOS
