@@ -1,16 +1,16 @@
 import { call, hold, release, type TunnelDef } from './api'
 /** Running tunnels live here, not in a panel: closing the panel must not stop them. Each holds its connection. */
-export const running = new Map<string, { id: string; session: string; port: number }>()
+export const running = new Map<string, { id: string; session: string; port: number; conn: string }>()
 export async function startTunnel(session: string, def: TunnelDef) {
   if (running.has(def.id)) return
   const c = await hold(session)
-  try { const [id, port] = await call<[string, number]>('tunnel_start', { conn: c.conn, def }); running.set(def.id, { id, session, port }) } catch (e) { release(session); throw e }
+  try { const [id, port] = await call<[string, number]>('tunnel_start', { conn: c.conn, def }); running.set(def.id, { id, session, port, conn: c.conn }) } catch (e) { release(session, c.conn); throw e }
 }
 export async function stopTunnel(def: string) {
   const r = running.get(def)
   if (!r) return
   running.delete(def)
-  try { await call('tunnel_stop', { id: r.id }) } finally { release(r.session) }
+  try { await call('tunnel_stop', { id: r.id }) } finally { release(r.session, r.conn) }
 }
 /** After a dropped link: whatever was running starts again on the new connection. */
 export async function restartTunnels(session: string, defs: TunnelDef[]): Promise<string[]> {

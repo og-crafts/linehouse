@@ -23,11 +23,12 @@ const ACK = 64 * 1024
 export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0 }: { src: Source; prefs: Prefs; focused: boolean; onFocus(): void; label: string; epoch?: number }) {
   const box = useRef<HTMLDivElement>(null), term = useRef<Terminal>(), fit = useRef<FitAddon>(), search = useRef<SearchAddon>(), id = useRef<string>()
   const live = useRef(src); live.current = src
+  const pr = useRef(prefs); pr.current = prefs
   const [find, setFind] = useState<string | null>(null)
   const doPaste = async (raw: string) => {
     const t = cleanPaste(raw)
     if (!t) return
-    if (pasteRisk(t) === 'lines' && prefs.pasteWarn && !(await ui.confirm(`Paste ${t.split('\n').length} lines?`, t.slice(0, 2000), 'Paste'))) return
+    if (pasteRisk(t) === 'lines' && pr.current.pasteWarn && !(await ui.confirm(`Paste ${t.split('\n').length} lines?`, t.slice(0, 2000), 'Paste'))) return
     if (live.current.paste) live.current.paste(t); else term.current?.paste(t)
   }
   useEffect(() => {
@@ -39,7 +40,7 @@ export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0 }: { src:
     // WebKitGTK shows WebGL canvases one frame late and leaves them blank after a resize (seen 2026-11-24).
     if (!(/Linux/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent))) try { const g = new WebglAddon(); g.onContextLoss(() => g.dispose()); t.loadAddon(g) } catch { /* the DOM renderer is fine */ }
     let gone = false, owed = 0
-    const ack = (n: number) => { owed += n; if (owed >= ACK || n === 0) { const k = owed; owed = 0; if (id.current && k) void call('term_ack', { id: id.current, n: k }).catch(() => {}) } }
+    const ack = (n: number) => { owed += n; if (id.current && (owed >= ACK || n === 0)) { const k = owed; owed = 0; if (k) void call('term_ack', { id: id.current, n: k }).catch(() => {}) } }
     let idle: ReturnType<typeof setTimeout> | undefined
     const on = (m: TermMsg) => {
       if (gone) return
@@ -54,7 +55,7 @@ export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0 }: { src:
     const subs = [
       t.onData((d) => { if (live.current.onInput) live.current.onInput(d); else if (id.current) void call('term_write', { id: id.current, data: d }).catch(() => {}) }),
       t.onResize(({ cols, rows }) => { if (id.current && !live.current.fixed) void call('term_resize', { id: id.current, cols, rows }).catch(() => {}) }),
-      t.onSelectionChange(() => { if (prefs.copyOnSelect && t.hasSelection()) void navigator.clipboard.writeText(t.getSelection()).catch(() => {}) }),
+      t.onSelectionChange(() => { if (pr.current.copyOnSelect && t.hasSelection()) void navigator.clipboard.writeText(t.getSelection()).catch(() => {}) }),
     ]
     t.attachCustomKeyEventHandler((e) => {
       const mod = e.metaKey || (e.ctrlKey && e.shiftKey)
@@ -67,10 +68,12 @@ export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0 }: { src:
     })
     const el = box.current!
     // Colours finished lines only: a line still being written may change.
-    const rules = readRules(prefs.highlights).rules
+    let from = pr.current.highlights, rules = readRules(from).rules
     let seen = 0
     const marks: { dispose(): void }[] = []
-    if (rules.length) subs.push(t.onWriteParsed(() => {
+    subs.push(t.onWriteParsed(() => {
+      if (from !== pr.current.highlights) { from = pr.current.highlights; rules = readRules(from).rules }
+      if (!rules.length) { seen = t.buffer.active.baseY + t.buffer.active.cursorY; return }
       const b = t.buffer.active
       if (b.type !== 'normal') return
       const end = b.baseY + b.cursorY
@@ -82,7 +85,7 @@ export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0 }: { src:
       seen = end
       while (marks.length > 2000) marks.shift()!.dispose()
     }))
-    const menu = (e: MouseEvent) => { if (!prefs.rightClickPaste) return; e.preventDefault(); if (t.hasSelection()) { void navigator.clipboard.writeText(t.getSelection()); t.clearSelection() } else void navigator.clipboard.readText().then(doPaste).catch(() => ui.notify('The clipboard could not be read.')) }
+    const menu = (e: MouseEvent) => { if (!pr.current.rightClickPaste) return; e.preventDefault(); if (t.hasSelection()) { void navigator.clipboard.writeText(t.getSelection()); t.clearSelection() } else void navigator.clipboard.readText().then(doPaste).catch(() => ui.notify('The clipboard could not be read.')) }
     el.addEventListener('contextmenu', menu)
     const pasted = (e: ClipboardEvent) => { e.preventDefault(); e.stopPropagation(); void doPaste(e.clipboardData?.getData('text/plain') ?? '') }
     el.addEventListener('paste', pasted, true)

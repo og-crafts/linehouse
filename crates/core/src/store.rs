@@ -5,16 +5,21 @@ use std::{fs, io::Write, path::{Path, PathBuf}};
 pub struct Store { dir: PathBuf }
 /// Writes a private file so a crash leaves either the old or the new content.
 pub fn write_atomic(p: &Path, data: &[u8]) -> Result<()> {
+    // A linked file stays a link: its target is replaced.
+    let real = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()); let p = real.as_path();
     let tmp = p.with_extension(format!("tmp{}", uuid::Uuid::new_v4().simple()));
     let mut o = fs::OpenOptions::new();
     o.write(true).create_new(true);
     #[cfg(unix)]
     { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
-    let r = (|| { let mut f = o.open(&tmp)?; f.write_all(data)?; f.sync_all()?; fs::rename(&tmp, p) })();
+    let r = (|| { let mut f = o.open(&tmp)?; f.write_all(data)?; f.sync_all()?; drop(f);
+        // On Windows a sync client or scanner can hold the file for a moment.
+        let mut left = if cfg!(windows) { 10 } else { 0 };
+        loop { match fs::rename(&tmp, p) { Err(_) if left > 0 => { left -= 1; std::thread::sleep(std::time::Duration::from_millis(50)) } r => return r } } })();
     if r.is_err() { let _ = fs::remove_file(&tmp); }
     Ok(r?)
 }
-fn safe_id(id: &str) -> Result<()> {
+pub(crate) fn safe_id(id: &str) -> Result<()> {
     if !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { Ok(()) } else { err("Invalid id.") }
 }
 impl Store {

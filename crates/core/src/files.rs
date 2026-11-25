@@ -7,7 +7,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct Entry { pub name: String, pub dir: bool, pub link: bool, pub size: u64, pub modified: u32, pub mode: u32 }
+pub struct Entry { pub name: String, pub dir: bool, pub link: bool, pub size: u64, pub modified: u32, pub mode: u32, pub special: bool }
 pub struct Files { s: SftpSession }
 pub type Progress = Arc<dyn Fn(u64, u64) + Send + Sync>;
 const CHUNK: usize = 128 * 1024;
@@ -29,7 +29,7 @@ impl Files {
             if name == "." || name == ".." { continue }
             let link = m.is_symlink();
             let dir = if link { self.s.metadata(join(p, &name)).await.map(|m| m.is_dir()).unwrap_or(false) } else { m.is_dir() };
-            v.push(Entry { name, dir, link, size: m.size.unwrap_or(0), modified: m.mtime.unwrap_or(0), mode: m.permissions.unwrap_or(0) & 0o7777 });
+            v.push(Entry { name, dir, link, size: m.size.unwrap_or(0), modified: m.mtime.unwrap_or(0), mode: m.permissions.unwrap_or(0) & 0o7777, special: !matches!(m.permissions.unwrap_or(0) & 0o170000, 0 | 0o040000 | 0o100000 | 0o120000) });
         }
         v.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
         Ok(v)
@@ -70,16 +70,20 @@ impl Files {
     pub async fn download_tree(&self, from: &str, to: &Path, stop: &AtomicBool, pr: &Progress) -> Result<usize> {
         std::fs::create_dir_all(to)?;
         let v = self.walk(from).await?; let total: u64 = v.iter().filter(|(_, e)| !e.dir && !e.link).map(|(_, e)| e.size).sum();
-        let (mut at, mut skipped) = (0, 0);
+        let (mut at, mut skipped, mut seen) = (0, 0, std::collections::HashSet::new());
         for (r, e) in v {
             if e.link { skipped += 1; continue }
             let mut l = to.to_path_buf(); for part in r.split('/') { l.push(safe_name(part)?); }
             if e.dir { std::fs::create_dir_all(&l)?; continue }
             if let Some(d) = l.parent() { std::fs::create_dir_all(d)?; }
             // Unchanged files are not copied again, so a stopped folder goes on where it was.
-            if std::fs::metadata(&l).is_ok_and(|m| m.len() == e.size) { at += e.size; continue }
+            if std::fs::metadata(&l).is_ok_and(|m| m.len() == e.size && m.modified().ok() == Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(e.modified as u64))) { at += e.size; continue }
+            // Names that this computer cannot tell apart must not replace one another.
+            if !seen.insert(r.to_lowercase()) && cfg!(any(windows, target_os = "macos")) { skipped += 1; continue }
+            if e.special { skipped += 1; continue }
             let (base, p) = (at, pr.clone()); let inner: Progress = Arc::new(move |n, _| p(base + n, total));
-            self.download(&join(from, &r), &l, false, stop, &inner).await?; at += e.size;
+            self.download(&join(from, &r), &l, true, stop, &inner).await?; at += e.size;
+            if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&l) { let _ = f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(e.modified as u64)); }
         }
         Ok(skipped)
     }
@@ -110,7 +114,9 @@ impl Files {
     pub async fn read_text(&self, p: &str) -> Result<(String, Stamp)> {
         let st = self.stamp(p).await?;
         if st.size > 5 * 1024 * 1024 { return err("This file is larger than 5 MB. Download it instead."); }
-        match String::from_utf8(self.s.read(p).await?) { Ok(t) => Ok((t, st)), Err(_) => err("This is not a UTF-8 text file. Download it instead.") }
+        let mut b = vec![]; self.s.open(p).await?.take(5 * 1024 * 1024 + 1).read_to_end(&mut b).await?;
+        if b.len() > 5 * 1024 * 1024 { return err("This file is larger than 5 MB. Download it instead."); }
+        match String::from_utf8(b) { Ok(t) => Ok((t, st)), Err(_) => err("This is not a UTF-8 text file. Download it instead.") }
     }
     /// Saves only if the file is still the version that was opened, unless `force`.
     pub async fn write_text(&self, p: &str, text: &str, was: &Stamp, force: bool) -> Result<Stamp> {
@@ -150,6 +156,8 @@ impl Files {
             let n = r.read(&mut b).await?;
             if n == 0 { break }
             l.write_all(&b[..n]).await?; at += n as u64; pr(at, st.size);
+            // Never more than the server announced: an endless file must not fill the disk.
+            if at > st.size { break }
         }
         l.sync_all().await?; drop(l);
         if at != st.size || self.stamp(from).await? != st { let _ = std::fs::remove_file(&mark); return err("The file changed on the server during the download. Try again."); }
@@ -187,7 +195,11 @@ impl Files {
 }
 fn part_name(p: &Path) -> std::path::PathBuf { let mut s = p.as_os_str().to_owned(); s.push(".part"); s.into() }
 pub fn join(d: &str, n: &str) -> String { if d.ends_with('/') { format!("{d}{n}") } else { format!("{d}/{n}") } }
+fn reserved(n: &str) -> bool {
+    let b = n.split('.').next().unwrap_or(n).trim_end().to_ascii_uppercase();
+    n.ends_with(['.', ' ']) || n.chars().any(|c| c.is_control() || "<>\"|?*".contains(c)) || matches!(b.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || ((b.starts_with("COM") || b.starts_with("LPT")) && b.chars().count() == 4)
+}
 /// A remote name may not choose where a download lands.
 pub fn safe_name(n: &str) -> Result<&str> {
-    if n.is_empty() || n == "." || n == ".." || n.contains(['/', '\\', '\0', ':']) { err("This name cannot be used on this computer.") } else { Ok(n) }
+    if n.is_empty() || n == "." || n == ".." || n.contains(['/', '\\', '\0', ':']) || (cfg!(windows) && reserved(n)) { err("This name cannot be used on this computer.") } else { Ok(n) }
 }

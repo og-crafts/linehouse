@@ -32,7 +32,6 @@ pub async fn open(ctx: &Ctx, s: &Session, via: Option<Arc<Conn>>, helper: &Path,
     tokio::spawn(async move {
         while let Some(c) = rx.recv().await { match c { Cmd::Write(b) => if i.write_all(&b).await.is_err() { break }, Cmd::Close => break, Cmd::Resize(..) => {} } }
         drop(i); // the helper leaves the session when its input ends
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     });
     tokio::spawn(async move {
         let mut b = vec![0; 64 * 1024];

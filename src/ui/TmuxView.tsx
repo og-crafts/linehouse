@@ -50,11 +50,11 @@ export function TmuxView({ conn, name, prefs, active, onExit, broadcast }: { con
   )
 }
 function Pane({ tid, n, prefs, on, onFocus, broadcast }: { tid: string; n: { id: number; w: number; h: number }; prefs: Prefs; on: boolean; onFocus(): void; broadcast(d: string, self: (d: string) => void): void }) {
-  const id = useRef<string>()
+  const id = useRef<string>(), cast = useRef(broadcast); cast.current = broadcast
   const src = useMemo<Source>(() => ({
     open: async (_c, _r, out) => (id.current = await call<string>('tmux_pane', { id: tid, pane: n.id, out })),
     onExit: () => {}, fixed: { cols: n.w, rows: n.h },
-    onInput: (d) => broadcast(d, (x) => { if (id.current) void call('term_write', { id: id.current, data: x }).catch(() => {}) }),
+    onInput: (d) => cast.current(d, (x) => { if (id.current) void call('term_write', { id: id.current, data: x }).catch(() => {}) }),
     paste: (t) => void call('tmux_paste', { id: tid, pane: n.id, text: t }).catch((e) => ui.notify(String(e))),
   }), [tid, n.id, n.w, n.h])
   return <div className="tmPane" style={{ flexGrow: 0, flexShrink: 0 }}><XTerm src={src} prefs={prefs} focused={on} onFocus={onFocus} label={`tmux pane ${n.id}`} /></div>

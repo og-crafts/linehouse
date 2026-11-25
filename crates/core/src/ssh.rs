@@ -185,12 +185,17 @@ impl Conn {
     pub fn closed(&self) -> bool { self.h.is_closed() }
     pub async fn bye(&self) { let _ = self.h.disconnect(russh::Disconnect::ByApplication, "", "").await; }
     /// Runs a command; returns (exit status, stdout).
-    pub async fn run(&self, cmd: &str) -> Result<(Option<u32>, Vec<u8>)> {
+    pub async fn run(&self, cmd: &str) -> Result<(Option<u32>, Vec<u8>)> { self.run_for(cmd, Duration::from_secs(20)).await }
+    pub async fn run_for(&self, cmd: &str, limit: Duration) -> Result<(Option<u32>, Vec<u8>)> {
+        // Dropping the channel closes it.
+        match tokio::time::timeout(limit, self.run_free(cmd)).await { Ok(r) => r, Err(_) => err("The server did not answer in time.") }
+    }
+    async fn run_free(&self, cmd: &str) -> Result<(Option<u32>, Vec<u8>)> {
         let mut ch = self.h.channel_open_session().await?;
         ch.exec(true, cmd).await?;
         let (mut out, mut code) = (vec![], None);
         while let Some(m) = ch.wait().await {
-            match m { ChannelMsg::Data { data } if out.len() < 1 << 20 => out.extend_from_slice(&data), ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status), _ => {} }
+            match m { ChannelMsg::Data { data } => { let n = data.len().min((1usize << 20).saturating_sub(out.len())); out.extend_from_slice(&data[..n]) }, ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status), _ => {} }
         }
         Ok((code, out))
     }

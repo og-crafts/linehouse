@@ -235,7 +235,7 @@ impl Actor {
             Want::Stale => {
                 // Only a control client with the same name and process id as the one we recorded.
                 if let Some((n, pid)) = text().trim().rsplit_once(' ') {
-                    if let (Ok(q), Ok(pid)) = (quote(n), pid.parse::<u32>()) { self.send(&format!("if-shell -F -t {q} '#{{&&:#{{client_control_mode}},#{{==:#{{client_pid}},{pid}}}}}' \"detach-client -t {}\"", n.replace(['"', '\\', '$', '\'', ';'], "")), Want::Ignore).await?; }
+                    if let (Ok(q), Ok(pid)) = (quote(n), pid.parse::<u32>()) { self.send(&format!("if-shell -F -t {q} '#{{&&:#{{client_control_mode}},#{{==:#{{client_pid}},{pid}}}}}' \"detach-client -t {}\"", n.chars().filter(|c| c.is_ascii_alphanumeric() || "/._-".contains(*c)).collect::<String>()), Want::Ignore).await?; }
                 }
             }
             Want::Me => { let q = quote(text().trim())?; let tag = self.tag.clone(); self.send(&format!("set-option -s @outreach_{tag} {q}"), Want::Ignore).await?; }

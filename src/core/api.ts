@@ -20,21 +20,30 @@ export function out(on: (m: TermMsg) => void) { const c = new Channel<ArrayBuffe
 export function channel<T>(on: (m: T) => void) { const c = new Channel<T>(); c.onmessage = on; return c }
 
 /** One connection per session, shared by its terminals, files and tunnels; closed when the last user leaves. */
-type Held = { p: Promise<{ conn: string; tmux: Probe | null }>; n: number }
-const held = new Map<string, Held>()
+type Held = { p: Promise<{ conn: string; tmux: Probe | null }>; n: number; conn: string }
+const held = new Map<string, Held>(), live = new Set<Held>()
 export function hold(session: string) {
   let h = held.get(session)
-  if (!h) { h = { n: 0, p: call<{ conn: string; tmux: Probe | null }>('connect', { id: session }) }; const mine = h; held.set(session, h); h.p.catch(() => { if (held.get(session) === mine) held.delete(session) }) }
+  if (!h) {
+    const mine: Held = h = { n: 0, conn: '', p: call<{ conn: string; tmux: Probe | null }>('connect', { id: session }) }
+    held.set(session, mine)
+    mine.p.then((c) => { mine.conn = c.conn; live.add(mine) }, () => { if (held.get(session) === mine) held.delete(session) })
+  }
   h.n++
   return h.p
 }
-export function release(session: string) {
-  const h = held.get(session)
-  if (h && --h.n <= 0) { held.delete(session); void h.p.then((c) => call('disconnect', { conn: c.conn })).catch(() => {}) }
+/** Gives back exactly the connection that was held: after a reconnect the session has another one. */
+export function release(session: string, conn: string) {
+  for (const h of live) if (h.conn === conn) {
+    if (--h.n <= 0) { live.delete(h); if (held.get(session) === h) held.delete(session); void call('disconnect', { conn }).catch(() => {}) }
+    return
+  }
 }
-/** The connection died: the next hold() makes a new one. Only if it is still the one that died. */
+/** The connection died: the next hold() makes a new one. Others still holding the dead one change nothing. */
 export async function drop(session: string, conn: string) {
   const h = held.get(session)
-  if (h && (await h.p.catch(() => null))?.conn === conn && held.get(session) === h) held.delete(session)
-  void call('disconnect', { conn }).catch(() => {})
+  if (h?.conn === conn) held.delete(session)
+  for (const x of live) if (x.conn === conn) { live.delete(x); void call('disconnect', { conn }).catch(() => {}); for (const f of dropped) f(session) }
 }
+/** Told when a session's connection died, so panels can take the new one. */
+export const dropped = new Set<(session: string) => void>()

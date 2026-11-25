@@ -136,7 +136,7 @@ type Phase = { t: 'connecting' } | { t: 'choose'; conn: string; p: Probe } | { t
 /** One terminal: connects, asks about tmux, reconnects. */
 function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast }: { l: Leaf; s?: Session; prefs: Prefs; on: boolean; onFocus(): void; close(): void; writers: Map<string, (d: string) => void>; broadcast(d: string, self: (d: string) => void): void }) {
   const [ph, setPh] = useState<Phase>({ t: 'connecting' }), [epoch, setEpoch] = useState(0)
-  const tries = useRef(0), held = useRef(false), tmux = useRef<string | null>(null), good = useRef<ReturnType<typeof setTimeout>>(), id = useRef<string>()
+  const tries = useRef(0), held = useRef(''), gone = useRef(false), tmux = useRef<string | null>(null), good = useRef<ReturnType<typeof setTimeout>>(), id = useRef<string>()
   const start = useCallback(async () => {
     if (!l.session) return setPh({ t: 'shell', conn: '' })
     if (!s) return setPh({ t: 'ended', why: 'This session was deleted.' })
@@ -144,7 +144,9 @@ function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast }: { l: Leaf
     if (s.kind !== 'ssh') return setPh({ t: 'shell', conn: 'net' })
     setPh({ t: 'connecting' })
     try {
-      const c = await hold(l.session); held.current = true
+      const c = await hold(l.session)
+      if (gone.current) return release(l.session, c.conn) // closed while connecting
+      held.current = c.conn
       good.current = setTimeout(() => (tries.current = 0), 30000)
       if (tries.current && s) void restartTunnels(s.id, s.tunnels).then((b) => b.length && ui.notify(`Tunnels not restored: ${b.join('; ')}`))
       else if (s) for (const t of s.tunnels) if (t.autoStart) void startTunnel(s.id, t).catch((e) => ui.notify(String(e)))
@@ -154,15 +156,16 @@ function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast }: { l: Leaf
     } catch (e) { fail(String(e), tries.current > 0 && !/Sign-in failed|host key|revoked|Cancelled/i.test(String(e))) }
   }, [l.session, s?.tmux])
   const fail = (why: string, again: boolean) => { if (again && tries.current < RETRY.length) { const w = RETRY[tries.current++]; setPh({ t: 'ended', why, wait: w }) } else setPh({ t: 'ended', why }) }
-  useEffect(() => { void start(); return () => { clearTimeout(good.current); if (held.current && l.session) release(l.session); writers.delete(l.id) } }, [])
+  useEffect(() => { gone.current = false; void start(); return () => { gone.current = true; clearTimeout(good.current); if (held.current && l.session) release(l.session, held.current); held.current = ''; writers.delete(l.id) } }, [])
   useEffect(() => { if (ph.t !== 'ended' || !ph.wait) return; const t = setTimeout(() => { setEpoch((x) => x + 1); void start() }, ph.wait * 1000); return () => clearTimeout(t) }, [ph])
   const conn = 'conn' in ph ? ph.conn : ''
-  const ended = async (why: string, lost: boolean) => { clearTimeout(good.current); if (lost && l.session && s?.kind === 'ssh') { held.current = false; await drop(l.session, conn); fail(why, true) } else { tmux.current = null; setPh({ t: 'ended', why }) } }
+  const ended = async (why: string, lost: boolean) => { clearTimeout(good.current); if (lost && l.session && s?.kind === 'ssh') { held.current = ''; await drop(l.session, conn); fail(why, true) } else { tmux.current = null; setPh({ t: 'ended', why }) } }
+  const cast = useRef(broadcast); cast.current = broadcast
   const src = useMemo<Source>(() => ({
     open: async (cols, rows, out) => (id.current = await (l.session ? call<string>(conn === 'net' ? 'net_open' : 'shell_open', conn === 'net' ? { session: l.session, cols, rows, out } : { conn, cols, rows, out }) : call<string>('local_open', { shell: l.shell, cols, rows, out }))),
     onExit: (w) => void ended(w.replace(/^lost: /, ''), w.startsWith('lost: ')),
-    onInput: (d) => broadcast(d, self),
-  }), [conn, epoch, broadcast])
+    onInput: (d) => cast.current(d, self),
+  }), [conn, epoch])
   const self = (d: string) => { if (id.current) void call('term_write', { id: id.current, data: d }).catch(() => {}) }
   useEffect(() => { if (ph.t === 'shell') writers.set(l.id, self) }, [ph.t, epoch])
   if (ph.t === 'shell') return <XTerm key={`${conn}${epoch}`} src={src} prefs={prefs} focused={on} onFocus={onFocus} label={l.title} epoch={epoch} />
@@ -173,7 +176,7 @@ function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast }: { l: Leaf
   return <div className="cell mid" onMouseDown={onFocus}>
     {ph.t === 'connecting' && <p role="status">Connecting to {l.title}…</p>}
     {ph.t === 'choose' && <div className="card"><h2>Keep this session running on {l.title}?</h2><p>{ph.p.version} is on the server. With it, your programs go on if the connection drops or you close the app.</p><div className="col">{ph.p.sessions.map((x) => <button key={x.name} onClick={() => { tmux.current = x.name; setPh({ t: 'tmux', conn: ph.conn, name: x.name }) }}>Open “{x.name}” ({x.windows} {x.windows === 1 ? 'window' : 'windows'}{x.attached ? ', in use elsewhere' : ''})</button>)}{!ph.p.sessions.some((x) => x.name === (s?.tmuxSession || 'outreach')) && <button className="primary" onClick={() => { tmux.current = s?.tmuxSession || 'outreach'; setPh({ t: 'tmux', conn: ph.conn, name: tmux.current }) }}>Start “{s?.tmuxSession || 'outreach'}”</button>}<button onClick={() => setPh({ t: 'shell', conn: ph.conn })}>Plain shell</button></div></div>}
-    {ph.t === 'ended' && <div className="card" role="status"><p>{ph.why}</p>{ph.wait ? <p className="muted">Trying again in {ph.wait} s. {tmux.current ? 'Your tmux session is still on the server.' : 'This will be a new shell.'}</p> : null}{changed && <p className="err">This can mean someone is intercepting the connection. Replace the key only if you know the server was reinstalled.</p>}<div className="end">{changed && s && <button className="danger" onClick={async () => { if (await ui.confirm('Replace the saved key?', `${s.host}: the old key is removed and the new one is shown for checking.`, 'Remove old key', true)) { await call('host_forget', { host: s.host, port: s.port }).catch((e) => ui.notify(String(e))); void start() } }}>Replace key…</button>}<button className="primary" onClick={() => { tries.current = 0; setEpoch((x) => x + 1); if (held.current && l.session) { release(l.session); held.current = false } void start() }}>{l.session ? 'Connect again' : 'Start again'}</button><button onClick={close}>Close</button></div></div>}
+    {ph.t === 'ended' && <div className="card" role="status"><p>{ph.why}</p>{ph.wait ? <p className="muted">Trying again in {ph.wait} s. {tmux.current ? 'Your tmux session is still on the server.' : 'This will be a new shell.'}</p> : null}{changed && <p className="err">This can mean someone is intercepting the connection. Replace the key only if you know the server was reinstalled.</p>}<div className="end">{changed && s && <button className="danger" onClick={async () => { if (await ui.confirm('Replace the saved key?', `${s.host}: the old key is removed and the new one is shown for checking.`, 'Remove old key', true)) { await call('host_forget', { host: s.host, port: s.port }).catch((e) => ui.notify(String(e))); void start() } }}>Replace key…</button>}<button className="primary" onClick={() => { tries.current = 0; setEpoch((x) => x + 1); if (held.current && l.session) { release(l.session, held.current); held.current = '' } void start() }}>{l.session ? 'Connect again' : 'Start again'}</button><button onClick={close}>Close</button></div></div>}
   </div>
 }
 function Tunnels({ s, onChange }: { s: Session; onChange(): void }) {

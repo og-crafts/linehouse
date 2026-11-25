@@ -32,8 +32,9 @@ describe('messages', () => { it('decodes', () => { expect(decode([0, 65])).toEqu
 describe('connections', () => {
   beforeEach(() => { invoke.mockReset(); let n = 0; invoke.mockImplementation(async (c: string) => (c === 'connect' ? { conn: `c${++n}`, tmux: null } : undefined)) })
   const calls = (c: string) => invoke.mock.calls.filter((x) => x[0] === c).length
-  it('shares one and closes it with the last user', async () => { await hold('s'); await hold('s'); expect(calls('connect')).toBe(1); release('s'); expect(calls('disconnect')).toBe(0); release('s'); await Promise.resolve(); await Promise.resolve(); expect(calls('disconnect')).toBe(1) })
+  it('shares one and closes it with the last user', async () => { const { conn } = await hold('s'); await hold('s'); expect(calls('connect')).toBe(1); release('s', conn); expect(calls('disconnect')).toBe(0); release('s', conn); await Promise.resolve(); await Promise.resolve(); expect(calls('disconnect')).toBe(1) })
   it('two terminals losing the same link reconnect once', async () => { const a = await hold('x'); await hold('x'); await drop('x', a.conn); const b = await hold('x'); await drop('x', a.conn); const c = await hold('x'); expect(b.conn).toBe('c2'); expect(c.conn).toBe('c2') })
+  it('a panel closed after a reconnect leaves the new connection alone', async () => { const old = await hold('z'); await hold('z'); await drop('z', old.conn); await hold('z'); const n = calls('disconnect'); release('z', old.conn); expect(calls('disconnect')).toBe(n) })
   it('a failed connect is not remembered', async () => { invoke.mockRejectedValueOnce('no'); await expect(hold('y')).rejects.toBe('no'); await hold('y'); expect(calls('connect')).toBe(2) })
 })
 describe('tunnels', () => {

@@ -128,7 +128,7 @@ fn helper() -> PathBuf {
 }
 #[tauri::command] async fn run_command(a: State<'_, App>, conn: String, command: String) -> R<(Option<u32>, String)> {
     let c = live(&a, &conn)?.conn.clone();
-    let (code, out) = tokio::time::timeout(std::time::Duration::from_secs(120), c.run(&format!("{{ {command}\n}} 2>&1"))).await.map_err(|_| "No answer within two minutes.".to_string())?.map_err(s)?;
+    let (code, out) = c.run_for(&format!("{{ {command}\n}} 2>&1"), std::time::Duration::from_secs(120)).await.map_err(s)?;
     Ok((code, String::from_utf8_lossy(&out).into()))
 }
 #[tauri::command(async)] fn key_generate(name: String, comment: String, passphrase: String) -> R<(String, String)> {

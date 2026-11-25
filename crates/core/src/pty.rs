@@ -41,11 +41,18 @@ pub fn open(shell: &str, cwd: Option<&str>, cols: u16, rows: u16, sink: Sink) ->
     let mut killer = child.clone_killer();
     let (term, out, mut rx) = pair(sink);
     let rt = tokio::runtime::Handle::current();
+    let (done, ended) = std::sync::mpsc::channel::<String>();
+    let wake = term.cmd.clone();
+    std::thread::spawn(move || {
+        let st = child.wait().map(|s| format!("Shell ended ({}).", s.exit_code())).unwrap_or_else(|x| x.to_string());
+        let _ = done.send(st);
+        // ConPTY only reports the end once its handle is closed.
+        if cfg!(windows) { std::thread::sleep(std::time::Duration::from_millis(300)); let _ = wake.blocking_send(Cmd::Close); }
+    });
     std::thread::spawn(move || {
         let mut b = vec![0; 32 * 1024];
         while let Ok(n) = rd.read(&mut b) { if n == 0 { break } rt.block_on(out.data(bytes::Bytes::copy_from_slice(&b[..n]))); }
-        let st = child.wait().map(|s| format!("Shell ended ({}).", s.exit_code())).unwrap_or_else(|x| x.to_string());
-        out.exit(st);
+        out.exit(ended.recv().unwrap_or_else(|_| "Shell ended.".into()));
     });
     std::thread::spawn(move || {
         let master = p.master;
