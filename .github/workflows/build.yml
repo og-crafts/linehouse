@@ -53,6 +53,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cargo test --workspace
+      - run: cargo test --manifest-path rdp/Cargo.toml --locked
       - run: cargo clippy --workspace --all-targets
 
   # The core against a real OpenSSH and three tmux versions.
@@ -93,6 +94,7 @@ jobs:
           - os: macos-latest
             name: macos-universal
             args: '--target universal-apple-darwin'
+            helper: universal-apple-darwin
             targets: aarch64-apple-darwin,x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
@@ -120,7 +122,8 @@ jobs:
         run: |
           if [ -n "$KEY" ]; then echo "args=--config src-tauri/tauri.updater.conf.json" >> "$GITHUB_OUTPUT"
           else echo "::warning::TAURI_SIGNING_PRIVATE_KEY isn't set: this release can't be installed as an in-app update."; fi
-      - run: npm run tauri build -- ${{ matrix.args }} ${{ steps.upd.outputs.args }}
+      - run: node scripts/build-helper.mjs ${{ matrix.helper }}
+      - run: npm run tauri build -- --config src-tauri/tauri.bundle.conf.json ${{ matrix.args }} ${{ steps.upd.outputs.args }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ steps.upd.outputs.args && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ steps.upd.outputs.args && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}

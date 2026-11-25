@@ -4,3 +4,4 @@ dist/
 *.log
 lab/key*
 src-tauri/gen/
+src-tauri/binaries/

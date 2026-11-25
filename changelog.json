@@ -1,1 +1,22 @@
-{ "releases": [ { "version": "0.1.0", "date": "unreleased", "title": "First build", "changes": ["SSH and local terminals with tabs and splits", "tmux sessions shown as tabs and splits, with reconnect", "Remote files with resume and safe editing", "Local, remote and SOCKS tunnels", "Typing to many terminals at once, with a check for production servers", "Saved passwords protected by a master password", "Import from OpenSSH, PuTTY and MobaXterm files"] } ] }
+{
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "unreleased",
+      "title": "First build",
+      "changes": [
+        "SSH and local terminals with tabs and splits",
+        "tmux sessions shown as tabs and splits, with reconnect",
+        "Remote files with resume and safe editing",
+        "Local, remote and SOCKS tunnels",
+        "Typing to many terminals at once, with a check for production servers",
+        "Saved passwords protected by a master password",
+        "Remote desktops (RDP and VNC), Telnet, rlogin, raw TCP and serial lines",
+        "Whole folders up and down, jump hosts and proxies, graphical programs over SSH",
+        "Workspaces, snippets, recordings, a command bar and one command on several servers",
+        "Keys, session logs, network tools, a folder share, word colours, a shared session folder",
+        "Import from OpenSSH, PuTTY and MobaXterm files"
+      ]
+    }
+  ]
+}
