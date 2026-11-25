@@ -10,6 +10,9 @@ code { background: var(--sunken); border-radius: var(--r-tag); padding: 0 var(--
 pre { margin: 0; padding: var(--s-5); background: var(--sunken); border: 1px solid var(--outline); border-radius: var(--r-control); overflow: auto; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 input, select, textarea { font: inherit; font-size: var(--t-3); color: var(--ink); background: var(--field); border: 1px solid var(--control-outline); border-radius: var(--r-control); padding: var(--s-3) var(--s-4); min-width: 0; }
+/* The system's own dropdown ignores our height on WebKitGTK. */
+select { appearance: none; -webkit-appearance: none; padding-right: 24px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-size: 5px 5px; background-position: right 13px center, right 8px center; background-repeat: no-repeat; }
+option { background: var(--surface-solid); color: var(--ink); }
 input:focus, select:focus, textarea:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 1px var(--primary), 0 0 0 4px var(--primary-soft); }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); flex: none; }
 .k-muted { color: var(--muted); } .k-small { font-size: var(--t-2); } .k-grow { flex: 1; min-width: 0; }
