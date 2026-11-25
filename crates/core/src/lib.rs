@@ -7,6 +7,7 @@ pub mod log;
 pub mod model;
 pub mod net;
 pub mod pty;
+pub mod rdp;
 pub mod servers;
 pub mod ssh;
 pub mod store;

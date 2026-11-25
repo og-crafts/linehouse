@@ -10,6 +10,7 @@ import { CommandBar, Keys, Logs, RunMany, Servers, Sync, Tools, Workspaces, type
 import { Files } from './Files'
 import { keepFocus, PREFS, readPrefs, ui, type Prefs } from './state'
 import { TmuxView } from './TmuxView'
+import { RdpView } from './RdpView'
 import { VncView } from './VncView'
 import { XTerm, type Source } from './XTerm'
 
@@ -100,7 +101,7 @@ export function App() {
         <div className="brand"><b>OutReach</b><span className="grow" /><button className="icon" aria-label="Settings" onClick={() => setDlg('settings')}>⚙</button><button className="icon" aria-label="About" onClick={() => setDlg('about')}>?</button></div>
         <form onSubmit={(e) => { e.preventDefault(); if (parseTarget(q)) void quick(); else if (shown[0]) void openSession(shown[0]) }}><input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find, or user@host" aria-label="Find a session or type user@host" spellCheck={false} /></form>
         <div className="bar"><button className="primary" aria-label="New session" onClick={() => setDlg('new')}>New</button><button onClick={() => setDlg('import')}>Import</button><button aria-expanded={menu} onClick={() => setMenu(!menu)}>More</button></div>{menu && <div className="more">{([['snips', 'Snippets'], ['spaces', 'Workspaces'], ['many', 'Run on several'], ['keys', 'Keys'], ['tools', 'Network tools'], ['servers', 'Share a folder'], ['logs', 'Session logs']] as const).map(([k, t]) => <button key={k} onClick={() => { setMenu(false); setDlg(k) }}>{t}</button>)}<button onClick={() => { setMenu(false); setCmdBar(true) }}>Command bar</button><button onClick={async () => { setMenu(false); if (rec !== null) return; if (await ui.confirm('Record what you type?', 'Everything you type in terminals is kept until you stop, passwords too. Do not type secrets while recording.', 'Record')) setRec('') }}>Record typing</button></div>}
-        <nav>{folders.map((f) => <div key={f}>{f && <h3>{f}</h3>}{shown.filter((s) => s.folder === f).map((s) => <div key={s.id} className="srow"><button className="nm" title={s.kind === 'ssh' ? `${s.user}@${s.host}:${s.port}` : `${s.kind}: ${s.host}${s.kind === 'serial' ? '' : `:${s.port}`}`} onClick={() => void openSession(s)}>{s.name}{s.production && <span className="tag">production</span>}</button><button className="icon" aria-label={`Open ${s.name} in a new window`} onClick={() => void call('window_open', { open: s.id }).catch((e) => ui.notify(String(e)))}>⧉</button><button className="icon" aria-label={`Edit ${s.name}`} onClick={() => setEdit(s)}>✎</button><button className="icon" aria-label={`Delete ${s.name}`} onClick={async () => { if (await ui.confirm(`Delete ${s.name}?`, 'The saved session and its saved passwords are removed from this computer.', 'Delete', true)) { await call('session_delete', { id: s.id }).catch((e) => ui.notify(String(e))); void reload() } }}>×</button></div>)}</div>)}
+        <nav>{folders.map((f) => <div key={f}>{f && <h3>{f}</h3>}{shown.filter((s) => s.folder === f).map((s) => <div key={s.id} className="srow"><button className="nm" title={s.kind === 'ssh' ? `${s.user}@${s.host}:${s.port}` : `${s.kind}: ${s.host}${s.kind === 'serial' ? '' : `:${s.port}`}`} onClick={() => void openSession(s)}>{s.name}{s.production && <span className="tag">production</span>}</button><button className="icon" aria-label={`Open ${s.name} in a new window`} onClick={() => void call('window_open', { open: s.id }).catch((e) => ui.notify(String(e)))}>↗</button><button className="icon" aria-label={`Edit ${s.name}`} onClick={() => setEdit(s)}>✎</button><button className="icon" aria-label={`Delete ${s.name}`} onClick={async () => { if (await ui.confirm(`Delete ${s.name}?`, 'The saved session and its saved passwords are removed from this computer.', 'Delete', true)) { await call('session_delete', { id: s.id }).catch((e) => ui.notify(String(e))); void reload() } }}>×</button></div>)}</div>)}
           {!list.length && <p className="muted pad">No sessions yet. Type user@host above and press Enter.</p>}
           {bad.length > 0 && <p className="err pad">Could not read: {bad.join(', ')}. The files were left as they are.</p>}</nav>
         <div className="locals"><h3>This computer</h3>{shells.map(([n, c]) => <button key={c} onClick={() => openLocal(c, n)}>{n}</button>)}</div>
@@ -139,7 +140,7 @@ function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast }: { l: Leaf
   const start = useCallback(async () => {
     if (!l.session) return setPh({ t: 'shell', conn: '' })
     if (!s) return setPh({ t: 'ended', why: 'This session was deleted.' })
-    if (s.kind === 'vnc') return setPh({ t: 'vnc' })
+    if (s.kind === 'vnc' || s.kind === 'rdp') return setPh({ t: 'vnc' })
     if (s.kind !== 'ssh') return setPh({ t: 'shell', conn: 'net' })
     setPh({ t: 'connecting' })
     try {
@@ -165,6 +166,7 @@ function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast }: { l: Leaf
   const self = (d: string) => { if (id.current) void call('term_write', { id: id.current, data: d }).catch(() => {}) }
   useEffect(() => { if (ph.t === 'shell') writers.set(l.id, self) }, [ph.t, epoch])
   if (ph.t === 'shell') return <XTerm key={`${conn}${epoch}`} src={src} prefs={prefs} focused={on} onFocus={onFocus} label={l.title} epoch={epoch} />
+  if (ph.t === 'vnc' && s?.kind === 'rdp') return <RdpView session={l.session!} viewOnly={s.viewOnly} label={l.title} on={on} onFocus={onFocus} onExit={(w) => setPh({ t: 'ended', why: w })} />
   if (ph.t === 'vnc') return <VncView session={l.session!} viewOnly={s?.viewOnly ?? false} label={l.title} on={on} onFocus={onFocus} onExit={(w) => setPh({ t: 'ended', why: w })} />
   if (ph.t === 'tmux') return <div className="cell" onMouseDown={onFocus}><TmuxView key={conn} conn={ph.conn} name={ph.name} prefs={prefs} active={on} onExit={(w, lost) => void ended(w, lost)} broadcast={(d, f) => { writers.set(l.id, f); broadcast(d, f) }} /></div>
   const changed = ph.t === 'ended' && /saved host key/.test(ph.why)

@@ -1,0 +1,4 @@
+FROM docker.io/library/ubuntu:26.04
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb xterm freerdp3-shadow-x11 winpr3-utils openssl fonts-dejavu-core xfonts-base x11-utils xdotool >/dev/null && rm -rf /var/lib/apt/lists/*
+COPY start.sh /
+CMD ["/start.sh"]

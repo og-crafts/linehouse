@@ -1,5 +1,5 @@
 //! The desktop shell: thin commands over outreach-core. Secrets go in; none come out.
-use outreach_core::{keys, log, net, servers, sync, tools, files::{safe_name, Entry, Files, Stamp}, import, model::*, pty, ssh::{self, Ask, Conn, Ctx}, store::Store, term::{Event, Sink, Term}, tmux::{self, Action, Tmux}, tunnel::{self, Tunnel}, vault::{self, Vault}};
+use outreach_core::{keys, log, net, rdp, servers, sync, tools, files::{safe_name, Entry, Files, Stamp}, import, model::*, pty, ssh::{self, Ask, Conn, Ctx}, store::Store, term::{Event, Sink, Term}, tmux::{self, Action, Tmux}, tunnel::{self, Tunnel}, vault::{self, Vault}};
 use serde::Serialize;
 use std::{collections::HashMap, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
 use tauri::{ipc::{Channel, InvokeBody, InvokeResponseBody, Request}, AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -105,6 +105,19 @@ fn ctx(app: &AppHandle, a: &App, w: &WebviewWindow) -> R<Ctx> {
     let via = match &x.jump { Some(j) => Some(ssh::connect(&ctx(&app, &a, &w)?, &a.store.get(j).map_err(s)?).await.map_err(s)?), None => None };
     let sk = logged(&a, x.log && x.kind != Kind::Vnc, &x.name, sink(out))?;
     let t = net::open(&x, via, cols, rows, sk).await.map_err(s)?; Ok(keep(&a, &w, t))
+}
+/// Next to the app when installed, in its own build folder during development.
+fn helper() -> PathBuf {
+    let name = if cfg!(windows) { "outreach-rdp.exe" } else { "outreach-rdp" };
+    let p = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name))).unwrap_or_default();
+    if cfg!(debug_assertions) && !p.is_file() { PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("rdp/target/debug").join(name) } else { p }
+}
+#[tauri::command] async fn rdp_open(app: AppHandle, w: WebviewWindow, a: State<'_, App>, session: String, width: u16, height: u16, out: Channel<InvokeResponseBody>) -> R<String> {
+    let x = a.store.get(&session).map_err(s)?;
+    if x.kind != Kind::Rdp { return Err("This session opens another way.".into()); }
+    let c = ctx(&app, &a, &w)?;
+    let via = match &x.jump { Some(j) => Some(ssh::connect(&c, &a.store.get(j).map_err(s)?).await.map_err(s)?), None => None };
+    let t = rdp::open(&c, &x, via, &helper(), width, height, sink(out)).await.map_err(s)?; Ok(keep(&a, &w, t))
 }
 #[tauri::command] fn serial_ports() -> Vec<String> { net::serial_ports() }
 /// Raw bytes (VNC): the body is the data, the terminal id is in a header.
@@ -319,6 +332,6 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|w, e| if let tauri::WindowEvent::Destroyed = e { let (app, l) = (w.app_handle().clone(), w.label().to_string()); tauri::async_runtime::spawn(close_window(app, l)); })
-        .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, tunnel_start, tunnel_stop, import_read, open_link, net_open, serial_ports, term_send, run_command, key_generate, key_list, key_install, tool_run, tool_dns, tool_reach, tool_wake, tool_scan, server_start, server_stop, log_list, log_read, log_delete, sync_state, sync_choose, sync_off, sync_run, window_open, launch, file_remove_tree, file_download_tree, file_upload_tree, updater::update_configured, updater::update_check, updater::update_install])
+        .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, tunnel_start, tunnel_stop, import_read, open_link, net_open, rdp_open, serial_ports, term_send, run_command, key_generate, key_list, key_install, tool_run, tool_dns, tool_reach, tool_wake, tool_scan, server_start, server_stop, log_list, log_read, log_delete, sync_state, sync_choose, sync_off, sync_run, window_open, launch, file_remove_tree, file_download_tree, file_upload_tree, updater::update_configured, updater::update_check, updater::update_install])
         .run(tauri::generate_context!()).expect("OutReach could not start");
 }
