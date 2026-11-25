@@ -3,6 +3,17 @@
 Private repo og-crafts/linehouse (since 2026-11-25). Named Linehouse by the owner 2026-11-25 (codename was OutReach; the local folder still is). Trademarks and domain not checked.
 Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 
+## Resume here (2026-11-25)
+1. Code: `~/projects/outreach/app` (branch main = https://github.com/og-crafts/linehouse, private). Board:
+   OG Crafts workspace, board "Linehouse" (see CLAUDE.md), plus a card on "Apps".
+2. First CI run (45539741636): window tests, Rust tests and tmux 3.2a/3.4/3.6 green; installers built for Windows, macOS
+   (universal) and Linux x64/ARM64, none tried. The `rust` job hit its 30-minute limit during clippy, so the run shows
+   cancelled; limit now 60, not rerun yet. Pushes to main build everything (paid minutes): use `[skip ci]` for docs.
+3. Next, in order: put the run's `linehouse-windows` artifact on the Predator and try it (nothing has ever run on Windows or macOS); fix what
+   that finds; finish the open review items; then the "Not done" list, starting with phase 1-4 gaps.
+4. Open review items: uploading a folder again stops at files already there; tmux pane could imitate control lines
+   (unconfirmed); sync delete leaves unused vault entries; RDP frame joining copies too much.
+
 ## Works, and how it was checked (Linux homelab only)
 | Part | Check |
 |---|---|
@@ -30,4 +41,4 @@ Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 
 ## Owner
 Trademark and domain check; update key; signing; Windows/Mac testing; X server licence. `../spike-tmux/dbg.py` is a leftover
-to delete. Remove the plan's reference URLs before anything is public.
+to delete (a safety check stopped Claude). Remove the plan's reference URLs before anything is public.
