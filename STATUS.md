@@ -4,17 +4,17 @@ Private repo og-crafts/linehouse (since 2026-11-25). Named Linehouse by the owne
 Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 
 ## Resume here (2026-11-25)
-**Family kit** (pipeline `~/projects/desktop-pipeline`): merged into LOCAL `feature/workbench` (423efb4, not pushed). This branch,
-`feature/autocomplete-kit` (local), is that plus `feature/autocomplete` with conflicts resolved: 65 window tests, walk, walk2, walk4 pass on Linux.
+**Family kit** (pipeline `~/projects/desktop-pipeline`): merged into `feature/workbench` (pushed). This branch,
+`feature/autocomplete-kit` (pushed, no PR), is that plus `feature/autocomplete` with conflicts resolved: 65 window tests, walk, walk2, walk4 pass on Linux.
 `feature/autocomplete` itself is unchanged: go on from this branch, or merge it there. The overlay's inset must equal `.xt`'s padding (8px).
 Not checked: live core tests, Windows, macOS. `desk gate --rust` does not pass yet: clippy warnings in code that was there.
--  **Smart autocomplete, branch `feature/autocomplete` (local, on top of `feature/workbench`).** No shell hook: `src/core/assist.ts` (pure)
+-  **Smart autocomplete, branch `feature/autocomplete` (pushed, no PR, on top of `feature/workbench`).** No shell hook: `src/core/assist.ts` (pure)
    reads the line off the screen after a recognised prompt, `src/ui/Assist.tsx` follows one terminal. A line is suggested for, completed
    or remembered only when the keys typed here equal the screen (`follow`). Sources: history per host (history.json, 0600, this computer
    only, command-like lines without secrets), folders, git branches, package.json scripts, snippets, common commands. Off: production (opt-in),
    Type to all, recording, full-screen programs, after keys like arrows or the shell's own Tab. Tab is taken only while the list shows (Esc, then Tab =
    the shell's). Checked: 47 window tests, walk4, independent review (fixed; left: whole-folder listings, Esc/Tab as approved).
-   Windows build of the Workbench alone (run 45650084948) is in the Predator's Downloads: `Linehouse_0.1.0_x64-setup-workbench.exe`, not tried yet.
+   Windows build with both (run 45660155851) is in the Predator's Downloads: `Linehouse_0.1.0_x64-setup-autocomplete.exe`, not tried yet.
 0. **Workbench redesign, branch `feature/workbench` (pushed, no PR).** Owner approved the design (graphite default, Grove as second look):
    https://claude.ai/artifact/H6JyjprscsnKyN865GrpQN, copy in `../docs/design-2026-11-25`. Built: new look, tool bar, files/hosts side
    panel that follows the terminal's folder, status strip. Checked on Linux: all walks (walk, walk2, walk3), 32 core, 11 live (tmux 3.2a, 3.6), 32 window tests;
