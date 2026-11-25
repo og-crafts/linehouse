@@ -66,13 +66,13 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
 pub fn check_error_text(e: &tauri_plugin_updater::Error, current: &str) -> String {
     match e {
         tauri_plugin_updater::Error::ReleaseNotFound => format!(
-            "No update found. You have OutReach {current}. If you’re offline, try again later."
+            "No update found. You have Linehouse {current}. If you’re offline, try again later."
         ),
         other => format!("Couldn’t check for updates: {other}"),
     }
 }
 
-/// Downloads and installs the update found by `update_check`, then restarts OutReach. Only the version the person
+/// Downloads and installs the update found by `update_check`, then restarts Linehouse. Only the version the person
 /// agreed to: a later check may have found another.
 #[tauri::command]
 pub async fn update_install(app: AppHandle, version: String) -> Result<(), String> {
@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn no_release_json_reads_as_no_update() {
         let t = check_error_text(&Error::ReleaseNotFound, "0.1.0");
-        assert!(t.starts_with("No update found. You have OutReach 0.1.0."), "{t}");
+        assert!(t.starts_with("No update found. You have Linehouse 0.1.0."), "{t}");
         assert!(!t.contains("release JSON"), "{t}");
     }
 

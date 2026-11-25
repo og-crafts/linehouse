@@ -1,15 +1,15 @@
 # Status (2026-11-25)
 
-Private, local git only, nothing pushed or published. Codename OutReach (public name open).
+Private repo og-crafts/linehouse (since 2026-11-25). Named Linehouse by the owner 2026-11-25 (codename was OutReach; the local folder still is). Trademarks and domain not checked.
 Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 
 ## Works, and how it was checked (Linux homelab only)
 | Part | Check |
 |---|---|
-| Core | `cargo test -p outreach-core --lib` |
-| SSH, jump, host keys, files, folders, tunnels, keys, X11 setup, native tmux 3.2a/3.4/3.6 | `lab/up.sh <version>` then `OUTREACH_LAB=1 cargo test -p outreach-core --test live -- --test-threads=1` (WITHOUT the variable they skip and still say ok); 3.0a refusal: `OUTREACH_OLD=1` |
-| The built app in a virtual display | `vite build`, `cargo build -p outreach --features tauri/custom-protocol`, `lab/ui/run.sh walk.py` / `walk2.py` / `walk3.py` / `flood.py` (image: `podman build -t outreach-ui lab/ui`) |
-| RDP | `lab/rdp` (FreeRDP shadow server, NLA), helper alone: `lab/rdp/try.py`. Copy `rdp/target/debug/outreach-rdp` to `target/debug/` first |
+| Core | `cargo test -p linehouse-core --lib` |
+| SSH, jump, host keys, files, folders, tunnels, keys, X11 setup, native tmux 3.2a/3.4/3.6 | `lab/up.sh <version>` then `LINEHOUSE_LAB=1 cargo test -p linehouse-core --test live -- --test-threads=1` (WITHOUT the variable they skip and still say ok); 3.0a refusal: `LINEHOUSE_OLD=1` |
+| The built app in a virtual display | `vite build`, `cargo build -p linehouse --features tauri/custom-protocol`, `lab/ui/run.sh walk.py` / `walk2.py` / `walk3.py` / `flood.py` (image: `podman build -t linehouse-ui lab/ui`) |
+| RDP | `lab/rdp` (FreeRDP shadow server, NLA), helper alone: `lab/rdp/try.py`. Copy `rdp/target/debug/linehouse-rdp` to `target/debug/` first |
 | Window logic | `npx vitest run` |
 
 ## Decisions made while building
@@ -29,5 +29,5 @@ Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 - `cargo fuzz` of parsers, outside security review.
 
 ## Owner
-Public name; GitHub repo; update key; signing; Windows/Mac testing; X server licence. `../spike-tmux/dbg.py` is a leftover
+Trademark and domain check; update key; signing; Windows/Mac testing; X server licence. `../spike-tmux/dbg.py` is a leftover
 to delete. Remove the plan's reference URLs before anything is public.

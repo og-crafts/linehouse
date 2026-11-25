@@ -2778,6 +2778,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "linehouse"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "linehouse-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "linehouse-core"
+version = "0.1.0"
+dependencies = [
+ "argon2 0.5.3",
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "chacha20poly1305",
+ "portable-pty",
+ "rand 0.8.8",
+ "russh",
+ "russh-sftp",
+ "serde",
+ "serde_json",
+ "serialport",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "link-section"
 version = "0.19.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3347,48 +3389,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "outreach"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "outreach-core",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "outreach-core"
-version = "0.1.0"
-dependencies = [
- "argon2 0.5.3",
- "async-trait",
- "base64 0.22.1",
- "bytes",
- "chacha20poly1305",
- "portable-pty",
- "rand 0.8.8",
- "russh",
- "russh-sftp",
- "serde",
- "serde_json",
- "serialport",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "zeroize",
 ]
 
 [[package]]

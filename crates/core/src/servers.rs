@@ -19,7 +19,7 @@ pub async fn start(kind: Kind, root: &Path, bind: &str, port: u16, password: &st
         Kind::Http => {
             if !ip.is_loopback() && password.len() < 8 { return err("Set a password of at least 8 characters when other computers can connect."); }
             let l = TcpListener::bind((ip, port)).await?; let port = l.local_addr()?.port();
-            let want = Arc::new(if password.is_empty() { None } else { use base64::Engine; Some(format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("outreach:{password}")))) });
+            let want = Arc::new(if password.is_empty() { None } else { use base64::Engine; Some(format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("linehouse:{password}")))) });
             // A page in a browser could point its own name at this computer; only plain addresses and localhost are answered.
             let task = tokio::spawn(async move { let mut set = tokio::task::JoinSet::new(); loop { tokio::select! { a = l.accept(), if set.len() < 64 => { let Ok((s, _)) = a else { continue }; let (r, w) = (root.clone(), want.clone()); set.spawn(async move { let _ = tokio::time::timeout(Duration::from_secs(3600), http(s, &r, w.as_deref())).await; }); } Some(_) = set.join_next(), if !set.is_empty() => {} } } });
             Ok(Server { port, task })
@@ -57,7 +57,7 @@ async fn http(mut s: TcpStream, root: &Path, want: Option<&str>) -> Result<()> {
     let mut say = async |code: &str, extra: &str, body: &[u8]| -> Result<()> { let h = format!("HTTP/1.1 {code}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'\r\n{extra}\r\n", body.len()); s.write_all(h.as_bytes()).await?; if method != "HEAD" { s.write_all(body).await?; } Ok(()) };
     let host = get("host").unwrap_or_default(); let name = if host.starts_with('[') { host.split(']').next().unwrap_or_default().trim_start_matches('[').to_string() } else { host.split(':').next().unwrap_or_default().to_string() };
     if name != "localhost" && name.parse::<std::net::IpAddr>().is_err() { return say("421 Misdirected Request", "", b"Use the address, not a name.").await; }
-    if let Some(w) = want { if !same(get("authorization").unwrap_or_default().as_bytes(), w.as_bytes()) { tokio::time::sleep(Duration::from_millis(300)).await; return say("401 Unauthorized", "WWW-Authenticate: Basic realm=\"OutReach\"\r\n", b"Sign in.").await; } }
+    if let Some(w) = want { if !same(get("authorization").unwrap_or_default().as_bytes(), w.as_bytes()) { tokio::time::sleep(Duration::from_millis(300)).await; return say("401 Unauthorized", "WWW-Authenticate: Basic realm=\"Linehouse\"\r\n", b"Sign in.").await; } }
     if method != "GET" && method != "HEAD" { return say("405 Method Not Allowed", "Allow: GET, HEAD\r\n", b"").await; }
     let path = target.split(['?', '#']).next().unwrap_or("/");
     let Some(p) = unpct(path).and_then(|x| inside(root, &x)) else { return say("404 Not Found", "", b"Not found").await };

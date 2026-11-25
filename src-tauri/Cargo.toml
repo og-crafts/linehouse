@@ -1,16 +1,16 @@
 [package]
-name = "outreach"
+name = "linehouse"
 version = "0.1.0"
-description = "OutReach by OGCrafts: terminals, files and tunnels for your servers"
+description = "Linehouse by OGCrafts: terminals, files and tunnels for your servers"
 edition = "2021"
 license = "MIT"
 [lib]
-name = "outreach_lib"
+name = "linehouse_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 [dependencies]
-outreach-core = { path = "../crates/core" }
+linehouse-core = { path = "../crates/core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"

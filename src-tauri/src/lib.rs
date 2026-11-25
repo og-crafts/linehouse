@@ -1,5 +1,5 @@
-//! The desktop shell: thin commands over outreach-core. Secrets go in; none come out.
-use outreach_core::{keys, log, net, rdp, servers, sync, tools, files::{safe_name, Entry, Files, Stamp}, import, model::*, pty, ssh::{self, Ask, Conn, Ctx}, store::Store, term::{Event, Sink, Term}, tmux::{self, Action, Tmux}, tunnel::{self, Tunnel}, vault::{self, Vault}};
+//! The desktop shell: thin commands over linehouse-core. Secrets go in; none come out.
+use linehouse_core::{keys, log, net, rdp, servers, sync, tools, files::{safe_name, Entry, Files, Stamp}, import, model::*, pty, ssh::{self, Ask, Conn, Ctx}, store::Store, term::{Event, Sink, Term}, tmux::{self, Action, Tmux}, tunnel::{self, Tunnel}, vault::{self, Vault}};
 use serde::Serialize;
 use std::{collections::HashMap, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
 use tauri::{ipc::{Channel, InvokeBody, InvokeResponseBody, Request}, AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -82,7 +82,7 @@ fn doc_ok(n: &str) -> R<()> { if ["prefs", "snippets", "workspaces", "last"].con
         None => {}
     }
 }
-#[tauri::command] fn host_forget(host: String, port: u16) -> R<()> { outreach_core::hostkeys::forget(&host, port, &known()?).map_err(s) }
+#[tauri::command] fn host_forget(host: String, port: u16) -> R<()> { linehouse_core::hostkeys::forget(&host, port, &known()?).map_err(s) }
 fn known() -> R<PathBuf> { let d = std::env::home_dir().ok_or("No home folder.")?.join(".ssh"); std::fs::create_dir_all(&d).map_err(s)?; Ok(d.join("known_hosts")) }
 #[derive(Serialize)] #[serde(rename_all = "camelCase")]
 struct Connected { conn: String, tmux: Option<tmux::Probe> }
@@ -108,7 +108,7 @@ fn ctx(app: &AppHandle, a: &App, w: &WebviewWindow) -> R<Ctx> {
 }
 /// Next to the app when installed, in its own build folder during development.
 fn helper() -> PathBuf {
-    let name = if cfg!(windows) { "outreach-rdp.exe" } else { "outreach-rdp" };
+    let name = if cfg!(windows) { "linehouse-rdp.exe" } else { "linehouse-rdp" };
     let p = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name))).unwrap_or_default();
     if cfg!(debug_assertions) && !p.is_file() { PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("rdp/target/debug").join(name) } else { p }
 }
@@ -185,7 +185,7 @@ fn sync_dir(a: &App) -> R<Option<PathBuf>> { Ok(a.store.doc("sync").map_err(s)?.
     // A folder that has gone missing (an unplugged drive) must not look like "everything was deleted".
     if !d.is_dir() { return Err(format!("The shared folder {} is not there.", d.display())); }
     let mut base: sync::Base = a.store.doc("sync").map_err(s)?.and_then(|v| serde_json::from_value(v["base"].clone()).ok()).unwrap_or_default();
-    if !base.0.is_empty() && !std::fs::read_dir(&d).map_err(s)?.flatten().any(|e| e.file_name().to_string_lossy().ends_with(".outreach.json")) { return Err("The shared folder is empty. Nothing was changed. Choose the folder again if that is right.".into()); }
+    if !base.0.is_empty() && !std::fs::read_dir(&d).map_err(s)?.flatten().any(|e| e.file_name().to_string_lossy().ends_with(".linehouse.json")) { return Err("The shared folder is empty. Nothing was changed. Choose the folder again if that is right.".into()); }
     let r = sync::run(&a.store, &d, &mut base);
     a.store.set_doc("sync", &serde_json::json!({ "dir": d, "base": base })).map_err(s)?;
     r.map(Some).map_err(s)
@@ -193,10 +193,10 @@ fn sync_dir(a: &App) -> R<Option<PathBuf>> { Ok(a.store.doc("sync").map_err(s)?.
 /// A new window on the same sessions. It gets its own connections.
 #[tauri::command] async fn window_open(app: AppHandle, open: String) -> R<()> {
     if !open.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { return Err("Invalid id.".into()); }
-    tauri::WebviewWindowBuilder::new(&app, format!("w-{}", new_id()), tauri::WebviewUrl::App(format!("index.html?open={open}").into())).title("OutReach").inner_size(1000., 700.).min_inner_size(480., 320.).disable_drag_drop_handler().build().map_err(s)?; Ok(())
+    tauri::WebviewWindowBuilder::new(&app, format!("w-{}", new_id()), tauri::WebviewUrl::App(format!("index.html?open={open}").into())).title("Linehouse").inner_size(1000., 700.).min_inner_size(480., 320.).disable_drag_drop_handler().build().map_err(s)?; Ok(())
 }
 #[tauri::command] fn launch(a: State<App>) -> Option<String> { a.launch.lock().unwrap().take() }
-/// `outreach user@host`, `outreach "session name"`.
+/// `linehouse user@host`, `linehouse "session name"`.
 fn wanted(args: &[String]) -> Option<String> { args.iter().skip(1).find(|x| !x.starts_with('-')).map(|x| x.chars().filter(|c| !c.is_control()).take(300).collect()) }
 async fn close_window(app: AppHandle, label: String) {
     let a = app.state::<App>();
@@ -250,7 +250,7 @@ macro_rules! f { ($a:expr, $c:expr, $f:ident => $e:expr) => {{ let l = files(&$a
 #[tauri::command] async fn file_chmod(a: State<'_, App>, conn: String, path: String, mode: u32) -> R<()> { f!(a, conn, f => f.chmod(&path, mode)) }
 #[tauri::command] async fn file_read(a: State<'_, App>, conn: String, path: String) -> R<(String, Stamp)> { f!(a, conn, f => f.read_text(&path)) }
 #[tauri::command] async fn file_write(a: State<'_, App>, conn: String, path: String, text: String, was: Stamp, force: bool) -> R<Stamp> { f!(a, conn, f => f.write_text(&path, &text, &was, force)) }
-fn job(a: &App, id: &str, out: Channel<(u64, u64)>) -> (Arc<AtomicBool>, outreach_core::files::Progress) {
+fn job(a: &App, id: &str, out: Channel<(u64, u64)>) -> (Arc<AtomicBool>, linehouse_core::files::Progress) {
     let st = Arc::new(AtomicBool::new(false)); a.stops.lock().unwrap().insert(id.into(), st.clone());
     let last = Mutex::new(std::time::Instant::now());
     (st, Arc::new(move |x, n| { let mut l = last.lock().unwrap(); if x == n || l.elapsed().as_millis() > 100 { *l = std::time::Instant::now(); let _ = out.send((x, n)); } }))
@@ -273,7 +273,7 @@ fn job(a: &App, id: &str, out: Channel<(u64, u64)>) -> (Arc<AtomicBool>, outreac
     let (st, pr) = job(&a, &job_id, out); let mut n = 0;
     for p in l.into_iter().filter_map(|p| p.into_path().ok()) {
         let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-        let to = outreach_core::files::join(&dir, &name);
+        let to = linehouse_core::files::join(&dir, &name);
         let x = f!(a, conn, f => f.upload(&p, &to, overwrite, &st, &pr));
         if let Err(e) = x { a.stops.lock().unwrap().remove(&job_id); return Err(e) }
         n += 1;
@@ -292,7 +292,7 @@ fn job(a: &App, id: &str, out: Channel<(u64, u64)>) -> (Arc<AtomicBool>, outreac
 }
 #[tauri::command] async fn file_upload_tree(app: AppHandle, a: State<'_, App>, conn: String, dir: String, job_id: String, out: Channel<(u64, u64)>) -> R<Option<usize>> {
     let Some(d) = pick_dir(&app).await else { return Ok(None) };
-    let to = outreach_core::files::join(&dir, &d.file_name().ok_or("Choose a folder with a name.")?.to_string_lossy());
+    let to = linehouse_core::files::join(&dir, &d.file_name().ok_or("Choose a folder with a name.")?.to_string_lossy());
     let (st, pr) = job(&a, &job_id, out); let x = f!(a, conn, f => f.upload_tree(&d, &to, &st, &pr)); a.stops.lock().unwrap().remove(&job_id); x.map(Some)
 }
 #[tauri::command] fn job_stop(a: State<App>, id: String) { if let Some(x) = a.stops.lock().unwrap().get(&id) { x.store(true, Ordering::SeqCst) } }
@@ -314,7 +314,7 @@ fn job(a: &App, id: &str, out: Channel<(u64, u64)>) -> (Arc<AtomicBool>, outreac
     Ok(Some(Found { sessions: f.sessions, skipped: f.skipped }))
 }
 #[tauri::command] fn open_link(app: AppHandle, url: String) -> R<()> {
-    if !(url.starts_with("https://") || url.starts_with("http://") || url == "mailto:hello@ogcrafts.cloud?subject=OutReach") || url.chars().any(char::is_control) { return Err("Only web links can be opened.".into()); }
+    if !(url.starts_with("https://") || url.starts_with("http://") || url == "mailto:hello@ogcrafts.cloud?subject=Linehouse") || url.chars().any(char::is_control) { return Err("Only web links can be opened.".into()); }
     use tauri_plugin_opener::OpenerExt; app.opener().open_url(url, None::<&str>).map_err(s)
 }
 pub fn run() {
@@ -333,5 +333,5 @@ pub fn run() {
         })
         .on_window_event(|w, e| if let tauri::WindowEvent::Destroyed = e { let (app, l) = (w.app_handle().clone(), w.label().to_string()); tauri::async_runtime::spawn(close_window(app, l)); })
         .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, tunnel_start, tunnel_stop, import_read, open_link, net_open, rdp_open, serial_ports, term_send, run_command, key_generate, key_list, key_install, tool_run, tool_dns, tool_reach, tool_wake, tool_scan, server_start, server_stop, log_list, log_read, log_delete, sync_state, sync_choose, sync_off, sync_run, window_open, launch, file_remove_tree, file_download_tree, file_upload_tree, updater::update_configured, updater::update_check, updater::update_install])
-        .run(tauri::generate_context!()).expect("OutReach could not start");
+        .run(tauri::generate_context!()).expect("Linehouse could not start");
 }

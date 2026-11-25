@@ -1,4 +1,4 @@
-# OutReach (working name)
+# Linehouse
 
 Terminals, files, desktops and tunnels for the servers you look after, in one window. No account, no paid tier, no
 limit on sessions. MIT licensed, by OGCrafts.

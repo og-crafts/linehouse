@@ -1,4 +1,4 @@
-//! OutReach core: sessions, secrets, SSH, tmux, files and tunnels. No UI and no Tauri.
+//! Linehouse core: sessions, secrets, SSH, tmux, files and tunnels. No UI and no Tauri.
 pub mod files;
 pub mod hostkeys;
 pub mod import;

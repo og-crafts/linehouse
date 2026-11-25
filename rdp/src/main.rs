@@ -1,4 +1,4 @@
-//! OutReach's remote desktop helper. A separate program: it keeps a large protocol engine out of the app, and its
+//! Linehouse's remote desktop helper. A separate program: it keeps a large protocol engine out of the app, and its
 //! crypto libraries cannot be built together with the SSH ones. It is started by the app and talks over stdin/stdout.
 //! In: one line of JSON settings, then events. Out: [length u32 le][kind u8][payload].
 use ironrdp_client::{config::{ConfigBuilder, Destination}, rdp::{RdpClient, RdpInputEvent, RdpOutputEvent}};
@@ -63,7 +63,7 @@ async fn run() -> Result<(), String> {
     let s: Start = serde_json::from_slice(&line).map_err(|_| "Bad settings.".to_string())?;
     line.zeroize();
     let mut b = ConfigBuilder::new().with_destination(Destination::from_parts(s.host.clone(), s.port)).with_username(s.user.clone()).with_password(s.password.to_string())
-        .with_client_build(1).with_client_name("outreach").with_client_dir("").with_desktop_width(s.width).with_desktop_height(s.height)
+        .with_client_build(1).with_client_name("linehouse").with_client_dir("").with_desktop_width(s.width).with_desktop_height(s.height)
         // Network level authentication ties the sign-in to this server's key, so someone in between cannot use it.
         // Without it the certificate is not checked, so it is off unless the person allowed it.
         .with_credssp(true).with_tls(s.allow_tls).with_autologon(true).with_platform(if cfg!(windows) { MajorPlatformType::WINDOWS } else if cfg!(target_os = "macos") { MajorPlatformType::MACINTOSH } else { MajorPlatformType::UNIX }).with_pointer_software_rendering(false);

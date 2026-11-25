@@ -53,7 +53,7 @@ impl Default for Session {
             format: FORMAT, id: String::new(), name: String::new(), folder: String::new(), tags: vec![], color: String::new(),
             production: false, kind: Kind::Ssh, host: String::new(), port: 22, user: String::new(), key_path: String::new(),
             use_agent: true, agent_forward: false, jump: None, start_command: String::new(), tmux: TmuxMode::Auto,
-            tmux_session: "outreach".into(), shell: String::new(), password_id: None, passphrase_id: None, tunnels: vec![], proxy: String::new(), x11: false, compress: false, log: false, env: Default::default(), baud: 115_200, serial: "8N1".into(), view_only: false, rdp_allow_tls: false,
+            tmux_session: "linehouse".into(), shell: String::new(), password_id: None, passphrase_id: None, tunnels: vec![], proxy: String::new(), x11: false, compress: false, log: false, env: Default::default(), baud: 115_200, serial: "8N1".into(), view_only: false, rdp_allow_tls: false,
             extra: Default::default(),
         }
     }

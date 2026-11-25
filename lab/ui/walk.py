@@ -12,7 +12,7 @@ try:
     a.btn("Settings"); a.click("//label[contains(.,'Screen reader')]"); a.btn("Done")
     a.btn("New session"); a.type("//label[starts-with(.,'Host')]/input", "127.0.0.1"); a.type("//label[starts-with(.,'Port')]/input", "2231"); a.type("//label[starts-with(.,'User')]/input", "tess"); a.type("//label[starts-with(.,'Name')]/input", "lab"); a.type("//label[starts-with(.,'Private key')]/input", "~/.ssh/id_ed25519"); a.btn("Save")
     a.btn("lab"); a.btn("Trust and connect", 20); print("connected")
-    a.btn("Start “outreach”", 20); a.find("//span[contains(.,'tmux: outreach')]"); time.sleep(1.5)
+    a.btn("Start “linehouse”", 20); a.find("//span[contains(.,'tmux: linehouse')]"); time.sleep(1.5)
     ran("echo a$((40+2))", "a42"); print("tmux typing ok"); a.shot("3-tmux")
     a.click("//div[contains(@class,'subtabs')]//button[normalize-space(.)='Split right']"); a.wait(lambda: len(a.js("return [...document.querySelectorAll('.tmPane')].map(x=>1)")) == 2, 10, "split"); time.sleep(1)
     ran("echo b$((1+1))z", "b2z"); print("tmux split ok"); a.shot("4-tmux-split")
@@ -26,5 +26,5 @@ try:
     a.btn("About"); time.sleep(.5); a.shot("7-about"); a.btn("Close")
     a.close(); time.sleep(2)
     # reopen: saved session is there, the tmux session goes on
-    a = App(H); a.btn("lab", 15); a.click("//button[starts-with(normalize-space(.),'Open “outreach”')]", 20); time.sleep(2); a.wait(lambda: "a42" in term(), 10, "tmux content after reopen " + term()[-500:]); print("reopen ok"); a.shot("8-reopened")
+    a = App(H); a.btn("lab", 15); a.click("//button[starts-with(normalize-space(.),'Open “linehouse”')]", 20); time.sleep(2); a.wait(lambda: "a42" in term(), 10, "tmux content after reopen " + term()[-500:]); print("reopen ok"); a.shot("8-reopened")
 finally: a.close()

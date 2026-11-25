@@ -1,6 +1,6 @@
 # Security
 
-OutReach holds passwords and keys, and connects to servers people depend on. Reports about anything that could expose
+Linehouse holds passwords and keys, and connects to servers people depend on. Reports about anything that could expose
 them are answered first.
 
 ## Reporting a problem

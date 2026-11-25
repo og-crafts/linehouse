@@ -1,5 +1,5 @@
-//! Against a real OpenSSH + tmux (lab/up.sh). Run with: OUTREACH_LAB=1 cargo test --test live -- --test-threads=1
-use outreach_core::{files::Files, model::*, ssh::{self, Ask, Conn, Ctx}, term, tmux::{self, Action, Node, Tmux}, tunnel, vault::Vault, Error};
+//! Against a real OpenSSH + tmux (lab/up.sh). Run with: LINEHOUSE_LAB=1 cargo test --test live -- --test-threads=1
+use linehouse_core::{files::Files, model::*, ssh::{self, Ask, Conn, Ctx}, term, tmux::{self, Action, Node, Tmux}, tunnel, vault::Vault, Error};
 use std::{sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc, Mutex}, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use zeroize::Zeroizing;
@@ -10,7 +10,7 @@ impl Ask for Bot {
     async fn host_key(&self, _h: &str, _p: u16, _k: &str, f: &str) -> bool { assert!(f.starts_with("SHA256:")); self.hosts.fetch_add(1, Ordering::SeqCst); self.accept }
     async fn secret(&self, _t: &str, _p: &str, _e: bool) -> Option<Zeroizing<String>> { self.secrets.fetch_add(1, Ordering::SeqCst); self.secret.clone().map(Zeroizing::new) }
 }
-fn lab() -> bool { std::env::var("OUTREACH_LAB").is_ok() }
+fn lab() -> bool { std::env::var("LINEHOUSE_LAB").is_ok() }
 fn key(n: &str) -> String { format!("{}/../../lab/{n}", env!("CARGO_MANIFEST_DIR")) }
 fn sess() -> Session { Session { id: "a".into(), host: "127.0.0.1".into(), port: 2231, user: "tess".into(), key_path: key("key"), use_agent: false, ..Default::default() } }
 fn ctx(d: &std::path::Path, accept: bool, secret: Option<&str>) -> (Ctx, Arc<Bot>) {
@@ -90,7 +90,7 @@ async fn files() {
     let p = |n: &str| format!("{base}/{n}");
     let data: Vec<u8> = (0..9_000_000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
     let l = d.path().join("up.bin"); std::fs::write(&l, &data).unwrap();
-    let no = AtomicBool::new(false); let pr: outreach_core::files::Progress = Arc::new(|_, _| {});
+    let no = AtomicBool::new(false); let pr: linehouse_core::files::Progress = Arc::new(|_, _| {});
     f.upload(&l, &p("é x.bin"), false, &no, &pr).await.unwrap();
     assert!(f.upload(&l, &p("é x.bin"), false, &no, &pr).await.is_err());
     f.chmod(&p("é x.bin"), 0o640).await.unwrap();
@@ -98,10 +98,10 @@ async fn files() {
     assert_eq!(f.list(&base).await.unwrap()[0].mode, 0o640);
     // stop part way, then resume
     let to = d.path().join("down.bin"); let stop = Arc::new(AtomicBool::new(false)); let s2 = stop.clone();
-    let pr2: outreach_core::files::Progress = Arc::new(move |a, _| if a > 3_000_000 { s2.store(true, Ordering::SeqCst) });
+    let pr2: linehouse_core::files::Progress = Arc::new(move |a, _| if a > 3_000_000 { s2.store(true, Ordering::SeqCst) });
     assert!(f.download(&p("é x.bin"), &to, false, &stop, &pr2).await.is_err()); assert!(!to.exists());
     let first = Arc::new(Mutex::new(0u64)); let f2 = first.clone();
-    let pr3: outreach_core::files::Progress = Arc::new(move |a, _| { let mut x = f2.lock().unwrap(); if *x == 0 { *x = a } });
+    let pr3: linehouse_core::files::Progress = Arc::new(move |a, _| { let mut x = f2.lock().unwrap(); if *x == 0 { *x = a } });
     f.download(&p("é x.bin"), &to, false, &no, &pr3).await.unwrap();
     assert!(*first.lock().unwrap() > 3_000_000, "did not resume"); assert!(std::fs::read(&to).unwrap() == data);
     // a changed remote file is never resumed into a mix
@@ -118,7 +118,7 @@ async fn files() {
     assert_eq!(c.run(&format!("cat {}", p("e.txt"))).await.unwrap().1, b"other-text");
     assert!(f.remove(&base).await.is_err(), "a folder with content must not be removed");
     assert!(f.rename(&p("e.txt"), &p("é x.bin")).await.is_err());
-    assert!(f.list(&base).await.unwrap().iter().all(|e| !e.name.contains("outreach-")), "temporary files left");
+    assert!(f.list(&base).await.unwrap().iter().all(|e| !e.name.contains("linehouse-")), "temporary files left");
     c.run(&format!("rm -r {base}")).await.unwrap();
 }
 #[tokio::test(flavor = "multi_thread")]
@@ -218,10 +218,10 @@ async fn tmux_slow_pane_recovers() {
     assert!(n.last() == Some(&600000) && n.windows(2).all(|w| w[1] == w[0] + 1), "{:?}", n.windows(2).find(|w| w[1] != w[0] + 1));
     t.act(Action::KillSession).await.ok();
 }
-/// Run with the lab on tmux 3.0a and OUTREACH_OLD=1.
+/// Run with the lab on tmux 3.0a and LINEHOUSE_OLD=1.
 #[tokio::test(flavor = "multi_thread")]
 async fn tmux_too_old_is_refused() {
-    if std::env::var("OUTREACH_OLD").is_err() { return }
+    if std::env::var("LINEHOUSE_OLD").is_err() { return }
     let (_d, c) = conn().await;
     assert!(!tmux::probe(&c).await.unwrap().unwrap().native);
     assert!(Tmux::attach(c, "x", "labtag", 80, 24, Arc::new(|_| {})).await.is_err());
@@ -230,7 +230,7 @@ async fn tmux_too_old_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn folders_keys_and_x11() {
     if !lab() { return }
-    let (d, c) = conn().await; let f = Files::open(&c).await.unwrap(); let st = AtomicBool::new(false); let pr: outreach_core::files::Progress = Arc::new(|_, _| {});
+    let (d, c) = conn().await; let f = Files::open(&c).await.unwrap(); let st = AtomicBool::new(false); let pr: linehouse_core::files::Progress = Arc::new(|_, _| {});
     let up = d.path().join("up"); std::fs::create_dir_all(up.join("a/b")).unwrap(); std::fs::write(up.join("x"), "1").unwrap(); std::fs::write(up.join("a/b/y"), vec![9u8; 300_000]).unwrap();
     let r = format!("/tmp/t-{}", std::process::id());
     f.upload_tree(&up, &r, &st, &pr).await.unwrap();
@@ -239,8 +239,8 @@ async fn folders_keys_and_x11() {
     assert_eq!(std::fs::read(d.path().join("down/a/b/y")).unwrap(), vec![9u8; 300_000]);
     f.remove_tree(&r, &st).await.unwrap(); assert!(f.list(&r).await.is_err()); assert!(f.list("/etc").await.unwrap().len() > 5);
     assert!(f.remove_tree("/", &st).await.is_err());
-    let k = d.path().join("new"); let line = outreach_core::keys::generate(&k, "t", "").unwrap();
-    for _ in 0..2 { outreach_core::keys::install(&c, &line).await.unwrap(); }
+    let k = d.path().join("new"); let line = linehouse_core::keys::generate(&k, "t", "").unwrap();
+    for _ in 0..2 { linehouse_core::keys::install(&c, &line).await.unwrap(); }
     let (_, n) = c.run(&format!("grep -cF '{line}' ~/.ssh/authorized_keys")).await.unwrap(); assert_eq!(n, b"1\n");
     let (x, _) = ctx(d.path(), true, None);
     let s2 = ssh::connect(&x, &Session { key_path: k.display().to_string(), x11: true, compress: true, ..sess() }).await.unwrap();

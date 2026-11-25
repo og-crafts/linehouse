@@ -2,7 +2,7 @@
 """Drives the RDP helper by itself: sign in, get a picture, type."""
 import json, struct, subprocess, sys, time, threading
 pw = sys.argv[1] if len(sys.argv) > 1 else "tess-password"
-p = subprocess.Popen([__file__.rsplit("/", 3)[0] + "/rdp/target/debug/outreach-rdp"] if "/" in __file__ else ["../../rdp/target/debug/outreach-rdp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+p = subprocess.Popen([__file__.rsplit("/", 3)[0] + "/rdp/target/debug/linehouse-rdp"] if "/" in __file__ else ["../../rdp/target/debug/linehouse-rdp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 p.stdin.write(json.dumps({"host": "127.0.0.1", "port": 3390, "user": "tess", "password": pw, "width": 1024, "height": 768, "allowTls": len(sys.argv) > 2}).encode() + b"\n"); p.stdin.flush()
 n = {}; last = [time.time()]
 def rd():

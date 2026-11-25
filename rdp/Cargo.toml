@@ -1,9 +1,9 @@
 [package]
-name = "outreach-rdp"
+name = "linehouse-rdp"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Remote desktop helper for OutReach (separate program)."
+description = "Remote desktop helper for Linehouse (separate program)."
 
 [dependencies]
 ironrdp-client = { version = "0.1", features = ["rustls"] }

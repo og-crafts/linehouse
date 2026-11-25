@@ -1,4 +1,4 @@
-"""A tiny WebDriver client for the built app (WebKitGTK). Runs inside the outreach-ui container."""
+"""A tiny WebDriver client for the built app (WebKitGTK). Runs inside the linehouse-ui container."""
 import base64, json, os, subprocess, time, urllib.request, urllib.error
 K = "element-6066-11e4-a52e-4f735466cecf"
 class App:
@@ -7,7 +7,7 @@ class App:
         env = dict(os.environ, HOME=home, XDG_DATA_HOME=home + "/data", TAURI_WEBVIEW_AUTOMATION="true", DISPLAY=":9", LIBGL_ALWAYS_SOFTWARE="1", WEBKIT_DISABLE_DMABUF_RENDERER="1", NO_AT_BRIDGE="1", SHELL="/bin/bash")
         s.x = subprocess.Popen(["Xvfb", ":9", "-screen", "0", "1400x900x24"], stderr=subprocess.DEVNULL); time.sleep(1)
         s.d = subprocess.Popen(["dbus-run-session", "WebKitWebDriver", "--port=4444"], env=env, stdout=open("/tmp/wd.log", "w"), stderr=subprocess.STDOUT); time.sleep(2)
-        r = s.q("POST", "/session", {"capabilities": {"alwaysMatch": {"webkitgtk:browserOptions": {"binary": "/app/target/debug/outreach"}}}})
+        r = s.q("POST", "/session", {"capabilities": {"alwaysMatch": {"webkitgtk:browserOptions": {"binary": "/app/target/debug/linehouse"}}}})
         s.sid = r["sessionId"]
     def q(s, m, p, b=None):
         d = None if b is None and m == "GET" else json.dumps(b or {}).encode()

@@ -2,7 +2,7 @@
 
 1. Bump the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `crates/core/Cargo.toml`; add the release at
    the top of `changelog.json`. `tests/release.test.ts` fails until they agree.
-2. Merge to `main`, then `git tag -a vX.Y.Z -m "OutReach X.Y.Z" && git push origin vX.Y.Z`.
+2. Merge to `main`, then `git tag -a vX.Y.Z -m "Linehouse X.Y.Z" && git push origin vX.Y.Z`.
 3. CI attaches installers to a **draft** release (Windows, Linux x64/ARM64, macOS universal). The owner publishes it.
    A plain tag becomes Latest and reaches installed apps; `-SNAPSHOT` and `-rc` tags are pre-releases and do not.
 

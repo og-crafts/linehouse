@@ -4,8 +4,8 @@
 //   node scripts/make-latest-json.mjs <folder with the build artifacts> <tag, e.g. v0.2.0> > latest.json
 //
 // The folder holds what the desktop jobs uploaded (any depth): the Windows NSIS setup .exe, the Linux AppImages and
-// the macOS OutReach.app.tar.gz, each with its .sig from the update key. Installed apps read this file from
-// https://github.com/og-crafts/outreach/releases/latest/download/latest.json, so they only see a release once the
+// the macOS Linehouse.app.tar.gz, each with its .sig from the update key. Installed apps read this file from
+// https://github.com/og-crafts/linehouse/releases/latest/download/latest.json, so they only see a release once the
 // owner publishes it.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -15,7 +15,7 @@ if (!dir || !/^v\d+\.\d+\.\d+/.test(tag ?? '')) {
   console.error('Usage: make-latest-json.mjs <artifacts folder> <vX.Y.Z>')
   process.exit(2)
 }
-const repo = process.env.GITHUB_REPOSITORY || 'og-crafts/outreach'
+const repo = process.env.GITHUB_REPOSITORY || 'og-crafts/linehouse'
 
 const files = []
 const walk = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) walk(p); else files.push(p) } }

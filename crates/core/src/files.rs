@@ -122,7 +122,7 @@ impl Files {
     pub async fn write_text(&self, p: &str, text: &str, was: &Stamp, force: bool) -> Result<Stamp> {
         if !force && &self.stamp(p).await? != was { return err("changed: The file changed on the server since you opened it."); }
         // In place: keeps owner, permissions and links. A copy is uploaded first, so a failed write can be recovered.
-        let tmp = format!("{p}.outreach-{}", uuid::Uuid::new_v4().simple());
+        let tmp = format!("{p}.linehouse-{}", uuid::Uuid::new_v4().simple());
         self.put(&tmp, text.as_bytes()).await?;
         self.put_existing(p, text.as_bytes()).await.map_err(|e| crate::Error::Msg(format!("{e} Your text is safe in {tmp}.")))?;
         let _ = self.s.remove_file(&tmp).await;
@@ -169,7 +169,7 @@ impl Files {
         let exists = self.s.try_exists(to).await?;
         if exists && !overwrite { return err(format!("{to} already exists.")); }
         let size = std::fs::metadata(from)?.len();
-        let tmp = format!("{to}.outreach-{}", uuid::Uuid::new_v4().simple());
+        let tmp = format!("{to}.linehouse-{}", uuid::Uuid::new_v4().simple());
         let r = async {
             let mut l = tokio::fs::File::open(from).await?;
             let mut w = self.s.open_with_flags(&tmp, OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE).await?;

@@ -158,7 +158,7 @@ impl Actor {
     }
     async fn main(&mut self, rx: &mut mpsc::Receiver<Op>) -> Result<()> {
         let tag = self.tag.clone();
-        self.send(&format!("show-options -sqv @outreach_{tag}"), Want::Stale).await?;
+        self.send(&format!("show-options -sqv @linehouse_{tag}"), Want::Stale).await?;
         self.send("display-message -p '#{client_name} #{client_pid}'", Want::Me).await?;
         self.send("refresh-client -f pause-after=10", Want::Ignore).await?;
         self.resize().await?;
@@ -238,7 +238,7 @@ impl Actor {
                     if let (Ok(q), Ok(pid)) = (quote(n), pid.parse::<u32>()) { self.send(&format!("if-shell -F -t {q} '#{{&&:#{{client_control_mode}},#{{==:#{{client_pid}},{pid}}}}}' \"detach-client -t {}\"", n.chars().filter(|c| c.is_ascii_alphanumeric() || "/._-".contains(*c)).collect::<String>()), Want::Ignore).await?; }
                 }
             }
-            Want::Me => { let q = quote(text().trim())?; let tag = self.tag.clone(); self.send(&format!("set-option -s @outreach_{tag} {q}"), Want::Ignore).await?; }
+            Want::Me => { let q = quote(text().trim())?; let tag = self.tag.clone(); self.send(&format!("set-option -s @linehouse_{tag} {q}"), Want::Ignore).await?; }
             Want::Windows if ok => {
                 let mut v = vec![];
                 for l in text().lines() {
@@ -310,7 +310,7 @@ impl Actor {
     async fn paste(&mut self, id: u32, t: String) -> Result<()> {
         let clean: String = t.replace("\r\n", "\n").chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
         if clean.is_empty() { return Ok(()) }
-        let buf = format!("outreach-{}", uuid::Uuid::new_v4().simple());
+        let buf = format!("linehouse-{}", uuid::Uuid::new_v4().simple());
         let mut rest = clean.as_str(); let mut first = true;
         while !rest.is_empty() {
             let mut n = rest.len().min(4000); while !rest.is_char_boundary(n) { n -= 1 }

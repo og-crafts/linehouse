@@ -15,7 +15,7 @@ Node.js 22, Rust (stable) and, on Linux:
 
     npm run typecheck && npm test && npm run build
     cargo test --workspace
-    lab/up.sh 3.6 && OUTREACH_LAB=1 cargo test -p outreach-core --test live -- --test-threads=1   # needs Podman
+    lab/up.sh 3.6 && LINEHOUSE_LAB=1 cargo test -p linehouse-core --test live -- --test-threads=1   # needs Podman
 
 One change per pull request, with a test. `crates/core` has no UI and no Tauri; keep it that way. Secrets go into the
 core and never come back out to the window.
