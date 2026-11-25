@@ -2,8 +2,8 @@ import type React from 'react'
 import { call } from '../core/api'
 export const LOOKS = { graphite: 'Graphite night', 'graphite-day': 'Graphite day', grove: 'Grove night', 'grove-day': 'Grove day' } as const
 export type Look = keyof typeof LOOKS
-export interface Prefs { theme: Look; font: string; fontSize: number; scrollback: number; pasteWarn: boolean; copyOnSelect: boolean; screenReader: boolean; idleLock: number; highlights: string; rightClickPaste: boolean; reopen: boolean; side: boolean; follow: boolean; hidden: boolean; status: boolean }
-export const PREFS: Prefs = { theme: 'graphite', font: '"JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace', fontSize: 14, scrollback: 10000, pasteWarn: true, copyOnSelect: false, screenReader: false, idleLock: 15, highlights: '', rightClickPaste: false, reopen: false, side: true, follow: true, hidden: false, status: true }
+export interface Prefs { theme: Look; font: string; fontSize: number; scrollback: number; pasteWarn: boolean; copyOnSelect: boolean; screenReader: boolean; idleLock: number; highlights: string; rightClickPaste: boolean; reopen: boolean; side: boolean; follow: boolean; hidden: boolean; status: boolean; suggest: boolean; suggestProd: boolean; suggestOff: string }
+export const PREFS: Prefs = { theme: 'graphite', font: '"JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace', fontSize: 14, scrollback: 10000, pasteWarn: true, copyOnSelect: false, screenReader: false, idleLock: 15, highlights: '', rightClickPaste: false, reopen: false, side: true, follow: true, hidden: false, status: true, suggest: true, suggestProd: false, suggestOff: '' }
 export function readPrefs(v: unknown): Prefs {
   const o = { ...PREFS }, x = (v ?? {}) as Record<string, unknown>
   for (const k of Object.keys(PREFS) as (keyof Prefs)[]) if (typeof x[k] === typeof PREFS[k]) (o as Record<string, unknown>)[k] = x[k]

@@ -67,7 +67,7 @@ struct Listed { sessions: Vec<Session>, unreadable: Vec<String> }
     match value { Some(v) => *slot = Some(a.vault.put(slot.clone(), &v).map_err(s)?), None => if let Some(v) = slot.take() { a.vault.remove(&v).map_err(s)?; } }
     a.store.save(x).map_err(s)
 }
-fn doc_ok(n: &str) -> R<()> { if ["prefs", "snippets", "workspaces", "last"].contains(&n) { Ok(()) } else { Err("Unknown document.".into()) } }
+fn doc_ok(n: &str) -> R<()> { if ["prefs", "snippets", "workspaces", "last", "history"].contains(&n) { Ok(()) } else { Err("Unknown document.".into()) } }
 #[tauri::command] fn doc_get(a: State<App>, name: String) -> R<Option<serde_json::Value>> { doc_ok(&name)?; a.store.doc(&name).map_err(s) }
 #[tauri::command] fn doc_set(a: State<App>, name: String, value: serde_json::Value) -> R<()> { doc_ok(&name)?; a.store.set_doc(&name, &value).map_err(s) }
 #[tauri::command] fn vault_state(a: State<App>) -> vault::State { a.vault.state() }
@@ -244,6 +244,7 @@ async fn files(a: &App, conn: &str) -> R<Arc<Live>> { let l = live(a, conn)?; le
 macro_rules! f { ($a:expr, $c:expr, $f:ident => $e:expr) => {{ let l = files(&$a, &$c).await?; let $f = l.files.get().unwrap(); $e.await.map_err(s) }} }
 #[tauri::command] async fn file_real(a: State<'_, App>, conn: String, path: String) -> R<String> { f!(a, conn, f => f.real(&path)) }
 #[tauri::command] async fn file_list(a: State<'_, App>, conn: String, path: String) -> R<Vec<Entry>> { f!(a, conn, f => f.list(&path)) }
+#[tauri::command] async fn git_branches(a: State<'_, App>, conn: String, dir: String) -> R<Vec<String>> { live(&a, &conn)?.conn.clone().branches(&dir).await.map_err(s) }
 /// What the server is doing, and the folder of a plain shell (`term`) on this connection.
 #[tauri::command] async fn host_stats(a: State<'_, App>, conn: String, term: Option<String>) -> R<Option<linehouse_core::host::Stats>> {
     let c = live(&a, &conn)?.conn.clone();
@@ -339,6 +340,6 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|w, e| if let tauri::WindowEvent::Destroyed = e { let (app, l) = (w.app_handle().clone(), w.label().to_string()); tauri::async_runtime::spawn(close_window(app, l)); })
-        .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, host_stats, file_create, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, tunnel_start, tunnel_stop, import_read, open_link, net_open, rdp_open, serial_ports, term_send, run_command, key_generate, key_list, key_install, tool_run, tool_dns, tool_reach, tool_wake, tool_scan, server_start, server_stop, log_list, log_read, log_delete, sync_state, sync_choose, sync_off, sync_run, window_open, launch, file_remove_tree, file_download_tree, file_upload_tree, updater::update_configured, updater::update_check, updater::update_install])
+        .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, host_stats, git_branches, file_create, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, tunnel_start, tunnel_stop, import_read, open_link, net_open, rdp_open, serial_ports, term_send, run_command, key_generate, key_list, key_install, tool_run, tool_dns, tool_reach, tool_wake, tool_scan, server_start, server_stop, log_list, log_read, log_delete, sync_state, sync_choose, sync_off, sync_run, window_open, launch, file_remove_tree, file_download_tree, file_upload_tree, updater::update_configured, updater::update_check, updater::update_install])
         .run(tauri::generate_context!()).expect("Linehouse could not start");
 }
