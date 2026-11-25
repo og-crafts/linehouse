@@ -12,7 +12,7 @@ base64 = "0.22"
 bytes = "1"
 chacha20poly1305 = "0.10"
 portable-pty = "0.9"
-rand = "0.8"
+rand = "0.10"
 russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa", "flate2"] }
 russh-sftp = "4"
 serde = { version = "1", features = ["derive"] }
