@@ -8,6 +8,7 @@ Desktop app for working on servers: Tauri 2, React/TypeScript, Rust. Start with 
 - Folder sync must never carry anything that runs, opens or trusts (see `sync.rs`).
 - Native tmux needs 3.2+. Terminals on WebKitGTK use the plain renderer (WebGL stayed blank).
 - Public copy never compares with another product; other tools are named only as import formats.
+- Follow the `desktop-pipeline` skill. `kit/` and `src/tokens.css` are copied or generated: never edit them here; `desk sync`.
 
 ## Commands
 Node is in `~/.local/node/bin`, Cargo in `~/.cargo/bin` (neither on PATH). The homelab runs out of memory easily:

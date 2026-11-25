@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { call, drop, hold, release, typeTo, type Ask, type Probe, type Session, type TunnelDef } from '../core/api'
 import { leaf, leaves, remove, resize, split, type Tree } from '../core/layout'
@@ -10,7 +10,7 @@ import { CommandBar, Keys, Logs, RunMany, Servers, Sync, Tools, Workspaces, type
 import { lineOf } from '../core/host'
 import { Files } from './Files'
 import { Hosts, IconBtn, StatusStrip, TopBar, type Tool } from './Workbench'
-import { keepFocus, LOOKS, PREFS, readPrefs, ui, type Prefs } from './state'
+import { keepFocus, LOOKS, PREFS, readPrefs, showLook, ui, type Prefs } from './state'
 import { TmuxView } from './TmuxView'
 import { RdpView } from './RdpView'
 import { VncView } from './VncView'
@@ -28,6 +28,7 @@ export function App() {
   const recRef = useRef<string | null>(null); recRef.current = rec
   const listRef = useRef(list), loaded = useRef(false); listRef.current = list
   const writers = useRef(new Map<string, (d: string) => void>()), multiRef = useRef(false), seen = useRef(items); multiRef.current = multi; seen.current = items
+  useLayoutEffect(() => { showLook(prefs.theme) }, [prefs.theme])
   const push = (b: Box) => setBoxes((l) => [...l, b]), pop = (b: Box) => setBoxes((l) => l.filter((x) => x !== b))
   useEffect(() => {
     ui.confirm = (title, detail, ok, danger) => new Promise((r) => { const b: Box = { t: 'confirm', title, detail, ok, danger, done: (v) => { pop(b); r(v) } }; push(b) })
@@ -109,7 +110,7 @@ export function App() {
     ? items[n.id] && <Cell key={n.id} l={items[n.id]} s={list.find((s) => s.id === items[n.id].session)} prefs={prefs} on={t.id === cur && t.at === n.id} onFocus={() => setTabs((x) => (t.at === n.id ? x : x.map((y) => (y.id === t.id ? { ...y, at: n.id } : y))))} close={() => closeLeaf(n.id)} writers={writers.current} info={info} broadcast={(d, self) => broadcast(t.tree, d, self)} />
     : <div key={path.join('.') || 'root'} className={`sp ${n.t}`}>{n.kids.map((k, i) => <div key={leaves(k)[0]} className="spKid" style={{ flexGrow: n.share[i] * 1000 }}>{draw(t, k, [...path, i])}{i + 1 < n.kids.length && <Divider dir={n.t} on={(d) => setTabs((x) => x.map((y) => (y.id === t.id ? { ...y, tree: resize(y.tree, path, i, d) } : y)))} />}</div>)}</div>
   return (
-    <div className="app" data-theme={prefs.theme}>
+    <div className="app">
       <TopBar q={q} setQ={(v) => { setQ(v); if (v && !prefs.side) save({ ...prefs, side: true }) }} submit={() => { if (parseTarget(q)) void quick(); else if (q && shown[0]) void openSession(shown[0]) }} settings={() => setDlg('settings')}
         tools={([{ name: 'New session', icon: 'plus', go: () => setDlg('new') }, { name: 'Files', icon: 'files', off: !focusSsh, on: prefs.side && showFiles, go: () => { if (prefs.side && showFiles) return save({ ...prefs, side: false }); setView('files'); setQ(''); if (!prefs.side) save({ ...prefs, side: true }) } }, { name: 'Run on many', icon: 'many', go: () => setDlg('many') }, { name: 'Tunnels', icon: 'tunnel', off: !focusSsh, on: tunnels && focusSsh, go: () => setTunnels(!tunnels) }, { name: 'Snippets', icon: 'snip', go: () => setDlg('snips') }, { name: 'Keys', icon: 'key', go: () => setDlg('keys') }, { name: 'Workspaces', icon: 'spaces', go: () => setDlg('spaces') }, { name: 'Logs', icon: 'log', go: () => setDlg('logs') }, { name: 'Tools', icon: 'tools', go: () => setDlg('tools') }] as Tool[])}
         more={[['Command bar', () => setCmdBar(true)], ['Record typing', () => void record()], ['Share a folder', () => setDlg('servers')], ['Import', () => setDlg('import')], ['About', () => setDlg('about')]]} />
@@ -126,7 +127,7 @@ export function App() {
           {tab && <><button className="flat" onClick={() => doSplit('row')}>Split right</button><button className="flat" onClick={() => doSplit('col')}>Split down</button><button aria-pressed={multi} className={multi ? 'flat warn' : 'flat'} onClick={() => void toggleMulti()}>Type to all</button></>}</div>
         {rec !== null && <p className="multi" role="status">Recording what you type ({rec.length}) <button onClick={async () => { const text = rec; setRec(null); if (!text) return; const name = await ui.prompt('Keep this recording', 'Name'); if (name) { const l = [...snips, { id: nid(), name, text, raw: true }]; setSnips(l); void call('doc_set', { name: 'snippets', value: l }).catch((e) => ui.notify(String(e))) } }}>Stop</button></p>}
         {multi && tab && <p className="multi" role="status">Typing to {leaves(tab.tree).length} terminals: {leaves(tab.tree).map((i) => items[i]?.title).join(', ')}</p>}
-        <div className="work" style={{ borderTopColor: focus ? lineOf(cur1) : 'var(--line)' }}><div className="stage">{tabs.map((t) => <div key={t.id} className={t.id === cur ? 'page' : 'page hidden'}>{draw(t, t.tree)}</div>)}{!tabs.length && <div className="empty"><h1>Where to?</h1><p>Type <span className="mono">user@host</span> at the top, pick a host on the left, or open a shell on this computer.</p>{last.length > 0 && <p><button onClick={() => openTabs(last)}>Reopen last time’s tabs ({last.length})</button></p>}</div>}</div>
+        <div className="work" style={{ borderTopColor: focus ? lineOf(cur1) : 'var(--outline)' }}><div className="stage">{tabs.map((t) => <div key={t.id} className={t.id === cur ? 'page' : 'page hidden'}>{draw(t, t.tree)}</div>)}{!tabs.length && <div className="empty"><h1>Where to?</h1><p>Type <span className="mono">user@host</span> at the top, pick a host on the left, or open a shell on this computer.</p>{last.length > 0 && <p><button onClick={() => openTabs(last)}>Reopen last time’s tabs ({last.length})</button></p>}</div>}</div>
           {tunnels && focusSsh && focus?.session && <Tunnels key={focus.session} s={cur1!} onChange={reload} />}</div>
         {cmdBar && <CommandBar targets={targets} onClose={() => setCmdBar(false)} />}
       </main>

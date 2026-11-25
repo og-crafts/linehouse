@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arrange, cdLine, lineOf, status, uptime, when, type Stats } from '../src/core/host'
-import { readPrefs } from '../src/ui/state'
+import { readPrefs, showLook } from '../src/ui/state'
 const s = (x: Partial<Stats>): Stats => ({ name: 'h', cpuBusy: 0, cpuAll: 0, memUsed: 0, memAll: 0, diskUsed: 0, diskAll: 0, netIn: 0, netOut: 0, uptime: 0, replyMs: 0, cwd: null, ...x })
 const e = (name: string, dir = false, size = 0, modified = 0) => ({ name, dir, link: false, size, modified, mode: 0o644 })
 describe('status', () => {
@@ -13,7 +13,7 @@ describe('status', () => {
   it('says uptime', () => expect([30, 3600, 7300, 3 * 86400].map(uptime)).toEqual(['1 min', '1 hour', '2 hours', '3 days']))
 })
 it('production is always red, then own colour, then the group', () => {
-  expect(lineOf({ production: true, color: '#00ff00', folder: 'x' })).toBe('var(--red)')
+  expect(lineOf({ production: true, color: '#00ff00', folder: 'x' })).toBe('var(--danger)')
   expect(lineOf({ production: false, color: '#00ff00', folder: 'x' })).toBe('#00ff00')
   expect(lineOf({ production: false, color: 'url(x)', folder: 'Home' })).toBe(lineOf({ production: false, color: '', folder: 'Home' }))
 })
@@ -29,3 +29,8 @@ it('cd cannot run anything else', () => {
   expect(cdLine('/x\nrm')).toBe(null); expect(cdLine('/x\u0085')).toBe(null)
 })
 it('old looks move to the new ones', () => expect([{ theme: 'harbor' }, { theme: 'dawn' }, { theme: 'grove' }, { theme: 'toString' }].map((x) => readPrefs(x).theme)).toEqual(['graphite', 'graphite-day', 'grove', 'graphite']))
+
+it('a look is the kit’s theme and palette', () => {
+  const at = (l: Parameters<typeof showLook>[0]) => { showLook(l); const d = document.documentElement.dataset; return [d.theme, d.look] }
+  expect([at('graphite'), at('grove-day'), at('grove'), at('graphite-day')]).toEqual([['dark', undefined], ['light', 'grove'], ['dark', 'grove'], ['light', undefined]])
+})
