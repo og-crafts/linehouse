@@ -1,15 +1,19 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-export interface TunnelDef { id: string; kind: 'local' | 'remote' | 'dynamic'; bind: string; bindPort: number; toHost: string; toPort: number; autoStart: boolean }
+export interface TunnelDef { id: string; name: string; kind: 'local' | 'remote' | 'dynamic'; bind: string; bindPort: number; toHost: string; toPort: number; autoStart: boolean }
 export interface Session { id: string; name: string; folder: string; tags: string[]; color: string; production: boolean; kind: 'ssh' | 'local' | 'telnet' | 'rlogin' | 'raw' | 'serial' | 'vnc' | 'rdp'; host: string; port: number; user: string; keyPath: string; useAgent: boolean; agentForward: boolean; jump: string | null; startCommand: string; tmux: 'auto' | 'always' | 'off'; tmuxSession: string; shell: string; passwordId: string | null; passphraseId: string | null; tunnels: TunnelDef[]; proxy: string; x11: boolean; compress: boolean; log: boolean; env: Record<string, string>; baud: number; serial: string; viewOnly: boolean; rdpAllowTls: boolean }
 export const blank = (): Session => ({ id: '', name: '', folder: '', tags: [], color: '', production: false, kind: 'ssh', host: '', port: 22, user: '', keyPath: '', useAgent: true, agentForward: false, jump: null, startCommand: '', tmux: 'auto', tmuxSession: 'linehouse', shell: '', passwordId: null, passphraseId: null, tunnels: [], proxy: '', x11: false, compress: false, log: false, env: {}, baud: 115200, serial: '8N1', viewOnly: false, rdpAllowTls: false })
-export interface Probe { version: string; native: boolean; sessions: { name: string; windows: number; attached: number }[] }
+export interface Probe { version: string; native: boolean; sessions: { name: string; windows: number; attached: number; idle: number }[] }
 export interface Entry { name: string; dir: boolean; link: boolean; size: number; modified: number; mode: number }
 export interface Stamp { size: number; modified: number }
 export type TNode = { t: 'pane'; id: number; w: number; h: number } | { t: 'row' | 'col'; w: number; h: number; kids: TNode[] }
 export interface TWindow { id: number; name: string; active: boolean; zoomed: boolean; activePane: number; layout: TNode }
 export type TEvent = { t: 'windows'; session: string; windows: TWindow[] } | { t: 'path'; pane: number; path: string } | { t: 'exit'; why: string; lost: boolean }
 export type Action = { t: 'split'; pane: number; down: boolean } | { t: 'newWindow' } | { t: 'killPane'; pane: number } | { t: 'killWindow'; window: number } | { t: 'selectPane'; pane: number } | { t: 'selectWindow'; window: number } | { t: 'zoom'; pane: number } | { t: 'resizePane'; pane: number; w: number; h: number } | { t: 'renameWindow'; window: number; name: string } | { t: 'killSession' } | { t: 'detach' }
-export type Ask = { id: string; t: 'host'; host: string; port: number; kind: string; fingerprint: string } | { id: string; t: 'secret'; title: string; prompt: string; echo: boolean }
+export type Ask = { id: string; cell: string; t: 'host'; host: string; port: number; kind: string; fingerprint: string } | { id: string; cell: string; t: 'secret'; title: string; prompt: string; echo: boolean; slot: 'password' | 'passphrase' | null }
+export type StepName = 'reached' | 'keyKnown' | 'keyAccepted' | 'keyRefused' | 'agentRefused' | 'passwordRefused' | 'signedIn'
+export interface Trusted { host: string; port: number; kind: string; fingerprint: string; single: boolean }
+export interface KeyFile { name: string; path: string; line: string; added: boolean }
+export type Over = 'no' | 'skip' | 'replace'
 export type TermMsg = { k: 'data' | 'reset'; b: Uint8Array } | { k: 'exit'; why: string }
 export function decode(raw: ArrayBuffer | number[]): TermMsg {
   const u = raw instanceof ArrayBuffer ? new Uint8Array(raw) : Uint8Array.from(raw)
@@ -31,12 +35,14 @@ export function out(on: (m: TermMsg) => void) { const c = new Channel<ArrayBuffe
 export function channel<T>(on: (m: T) => void) { const c = new Channel<T>(); c.onmessage = on; return c }
 
 /** One connection per session, shared by its terminals, files and tunnels; closed when the last user leaves. */
-type Held = { p: Promise<{ conn: string; tmux: Probe | null }>; n: number; conn: string }
+export interface Connected { conn: string; saved: boolean; tmux: Probe | null }
+type Held = { p: Promise<Connected>; n: number; conn: string }
 const held = new Map<string, Held>(), live = new Set<Held>()
-export function hold(session: string) {
+/** `cell`: the terminal its questions show in; without one they show over the window. */
+export function hold(session: string, cell = '') {
   let h = held.get(session)
   if (!h) {
-    const mine: Held = h = { n: 0, conn: '', p: call<{ conn: string; tmux: Probe | null }>('connect', { id: session }) }
+    const mine: Held = h = { n: 0, conn: '', p: call<Connected>('connect', { id: session, cell }) }
     held.set(session, mine)
     mine.p.then((c) => { mine.conn = c.conn; live.add(mine) }, () => { if (held.get(session) === mine) held.delete(session) })
   }
@@ -51,6 +57,7 @@ export function release(session: string, conn: string) {
   }
 }
 /** The connection died: the next hold() makes a new one. Others still holding the dead one change nothing. */
+export function connectedCount() { return [...live].length }
 export async function drop(session: string, conn: string) {
   const h = held.get(session)
   if (h?.conn === conn) held.delete(session)

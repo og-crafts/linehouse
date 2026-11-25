@@ -6,7 +6,7 @@ import { keepFocus, ui, type Prefs } from './state'
 
 const panes = (n: TNode): number[] => (n.t === 'pane' ? [n.id] : n.kids.flatMap(panes))
 /** A tmux session: its windows as tabs, its panes as splits. The server decides the layout; we ask it to change. */
-export function TmuxView({ conn, name, prefs, active, onExit, broadcast, onCwd, onWriter, assist }: { conn: string; name: string; prefs: Prefs; active: boolean; onExit(why: string, lost: boolean): void; broadcast(d: string, self: (d: string) => void): void; onCwd(path: string): void; /** Where typed text goes: the active pane. */ onWriter(f: (d: string) => void): void; assist?: Assist }) {
+export function TmuxView({ conn, name, prefs, active, onExit, broadcast, onCwd, onWriter, assist, host, production }: { host: string; production: boolean; conn: string; name: string; prefs: Prefs; active: boolean; onExit(why: string, lost: boolean): void; broadcast(d: string, self: (d: string) => void): void; onCwd(path: string): void; /** Where typed text goes: the active pane. */ onWriter(f: (d: string) => void): void; assist?: Assist }) {
   const [tid, setTid] = useState<string>(), [wins, setWins] = useState<TWindow[]>([]), [cell, setCell] = useState({ w: 0, h: 0 })
   const [paths, setPaths] = useState<Record<number, string>>({}), box = useRef<HTMLDivElement>(null), probe = useRef<HTMLSpanElement>(null)
   const end = useRef(onExit); end.current = onExit
@@ -30,7 +30,7 @@ export function TmuxView({ conn, name, prefs, active, onExit, broadcast, onCwd, 
   const told = useRef(onCwd); told.current = onCwd
   useEffect(() => { if (at) told.current(at) }, [at, cur])
   const draw = (n: TNode): React.ReactNode => n.t === 'pane'
-    ? <Pane key={n.id} tid={tid!} n={n} prefs={prefs} on={active && cur === n.id} onFocus={() => { if (cur !== n.id) act({ t: 'selectPane', pane: n.id }) }} broadcast={broadcast} onWriter={cur === n.id ? onWriter : undefined} assist={cur === n.id ? assist : undefined} />
+    ? <Pane key={n.id} tid={tid!} n={n} prefs={prefs} on={active && cur === n.id} onFocus={() => { if (cur !== n.id) act({ t: 'selectPane', pane: n.id }) }} broadcast={broadcast} onWriter={cur === n.id ? onWriter : undefined} assist={cur === n.id ? assist : undefined} host={host} production={production} />
     : <div key={panes(n).join()} className={`tm ${n.t}`}>{n.kids.map(draw)}</div>
   return (
     <div className="tmux">
@@ -52,7 +52,7 @@ export function TmuxView({ conn, name, prefs, active, onExit, broadcast, onCwd, 
     </div>
   )
 }
-function Pane({ tid, n, prefs, on, onFocus, broadcast, onWriter, assist }: { tid: string; n: { id: number; w: number; h: number }; prefs: Prefs; on: boolean; onFocus(): void; broadcast(d: string, self: (d: string) => void): void; onWriter?(f: (d: string) => void): void; assist?: Assist }) {
+function Pane({ tid, n, prefs, on, onFocus, broadcast, onWriter, assist, host, production }: { host: string; production: boolean; tid: string; n: { id: number; w: number; h: number }; prefs: Prefs; on: boolean; onFocus(): void; broadcast(d: string, self: (d: string) => void): void; onWriter?(f: (d: string) => void): void; assist?: Assist }) {
   const id = useRef<string>(), cast = useRef(broadcast); cast.current = broadcast
   const write = useRef((x: string) => { if (id.current) typeTo(id.current, x) }), mine = !!onWriter
   useEffect(() => { onWriter?.(write.current) }, [mine])
@@ -62,5 +62,5 @@ function Pane({ tid, n, prefs, on, onFocus, broadcast, onWriter, assist }: { tid
     onInput: (d) => cast.current(d, write.current),
     paste: (t) => void call('tmux_paste', { id: tid, pane: n.id, text: t }).catch((e) => ui.notify(String(e))),
   }), [tid, n.id, n.w, n.h])
-  return <div className="tmPane" style={{ flexGrow: 0, flexShrink: 0 }}><XTerm src={src} prefs={prefs} focused={on} onFocus={onFocus} label={`tmux pane ${n.id}`} assist={assist} /></div>
+  return <div className="tmPane" style={{ flexGrow: 0, flexShrink: 0 }}><XTerm src={src} prefs={prefs} focused={on} onFocus={onFocus} label={`tmux pane ${n.id}`} name={host} production={production} assist={assist} /></div>
 }

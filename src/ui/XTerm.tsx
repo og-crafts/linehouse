@@ -21,18 +21,22 @@ export interface Source {
   fixed?: { cols: number; rows: number }
 }
 const ACK = 64 * 1024
-export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0, assist }: { src: Source; prefs: Prefs; focused: boolean; onFocus(): void; label: string; epoch?: number; assist?: Assist }) {
+export function XTerm({ src, prefs, focused, onFocus, label, epoch = 0, assist, name, production = false }: { /** The host, for questions. */ name?: string; production?: boolean; src: Source; prefs: Prefs; focused: boolean; onFocus(): void; label: string; epoch?: number; assist?: Assist }) {
   const box = useRef<HTMLDivElement>(null), term = useRef<Terminal>(), fit = useRef<FitAddon>(), search = useRef<SearchAddon>(), id = useRef<string>()
   const live = useRef(src); live.current = src
   const pr = useRef(prefs); pr.current = prefs
+  const host = useRef({ name, production }); host.current = { name, production }
   const help = useRef(assist); help.current = assist
   const follower = useRef<Follower>(), [hints, setHints] = useState<Shown | null>(null)
   const [find, setFind] = useState<string | null>(null)
   const doPaste = async (raw: string) => {
     const t = cleanPaste(raw)
     if (!t) return
-    if (pasteRisk(t) === 'lines' && pr.current.pasteWarn && !(await ui.confirm(`Paste ${t.split('\n').length} lines?`, t.slice(0, 2000), 'Paste'))) return
-    if (live.current.paste) live.current.paste(t); else term.current?.paste(t)
+    let go: string | null = t
+    const h = host.current
+    if (pasteRisk(t) === 'lines' && (pr.current.pasteWarn || h.production)) go = await ui.paste({ label: h.name ?? label, text: t, production: h.production, held: term.current?.modes.bracketedPasteMode ?? false })
+    if (!go) return
+    const x = cleanPaste(go); if (live.current.paste) live.current.paste(x); else term.current?.paste(x)
   }
   useEffect(() => {
     const t = new Terminal({ allowProposedApi: true, scrollback: prefs.scrollback, fontFamily: prefs.font, fontSize: prefs.fontSize, theme: themeOf(prefs), screenReaderMode: prefs.screenReader, macOptionIsMeta: true, linkHandler: { activate: (_e, u) => void ui.link(u) } })

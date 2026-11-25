@@ -20,6 +20,7 @@ export function readPrefs(v: unknown): Prefs {
 export const ui = {
   confirm: async (_title: string, _detail: string, _ok: string, _danger?: boolean): Promise<boolean> => false,
   prompt: async (_title: string, _label: string, _value?: string, _hidden?: boolean): Promise<string | null> => null,
+  paste: async (_p: { label: string; text: string; production: boolean; held: boolean }): Promise<string | null> => null,
   notify: (_m: string) => {},
   link: async (u: string) => { if (await ui.confirm('Open this link?', u, 'Open')) await call('open_link', { url: u }).catch((e) => ui.notify(String(e))) },
 }

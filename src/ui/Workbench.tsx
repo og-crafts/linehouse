@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { call, type Session } from '../core/api'
+import type { Row } from '../core/find'
 import { lineOf, status, type Reading, type Stats } from '../core/host'
 import { keepFocus } from './state'
 
@@ -14,7 +15,11 @@ export const Icon = ({ n, s = 17 }: { n: IconName; s?: number }) => <svg aria-hi
 export const IconBtn = ({ n, label, ...p }: { n: IconName; label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" {...p} className={`ic ${p.className ?? ''}`} aria-label={label} title={label}><Icon n={n} /></button>
 
 export interface Tool { name: string; icon: IconName; go(): void; on?: boolean; off?: boolean }
-export function TopBar({ q, setQ, submit, tools, more, settings }: { q: string; setQ(v: string): void; submit(): void; tools: Tool[]; more: [string, () => void][]; settings(): void }) {
+export function TopBar({ find, tools, more, settings, settingsOn }: { find(q: string): Row[]; tools: Tool[]; more: [string, () => void][]; settings(): void; settingsOn: boolean }) {
+  const [q, setQ] = useState(''), [at, setAt] = useState(0), [on, setOn] = useState(false), field = useRef<HTMLInputElement>(null)
+  const rows = q.trim() && on ? find(q) : [], cur = Math.min(at, rows.length - 1)
+  useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.ctrlKey && e.shiftKey || e.metaKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); e.stopPropagation(); field.current?.focus(); field.current?.select() } }; addEventListener('keydown', f, true); return () => removeEventListener('keydown', f, true) }, [])
+  const run = (r?: Row) => { if (!r) return; setQ(''); setOn(false); field.current?.blur(); r.go() }
   const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -25,24 +30,25 @@ export function TopBar({ q, setQ, submit, tools, more, settings }: { q: string; 
   }, [open])
   return (
     <header className="top card">
-      <form role="search" onSubmit={(e) => { e.preventDefault(); submit() }}><input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find, or user@host" aria-label="Find a session or type user@host" spellCheck={false} /></form>
+      <form role="search" className="findBox" onSubmit={(e) => { e.preventDefault(); run(rows[cur]) }}><input ref={field} className="search" role="combobox" aria-expanded={rows.length > 0} aria-controls="found" aria-activedescendant={rows.length ? `found${cur}` : undefined} value={q} onFocus={() => setOn(true)} onBlur={() => setOn(false)} onChange={(e) => { setQ(e.target.value); setAt(0); setOn(true) }} onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) setAt((cur + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length) } else if (e.key === 'Escape') { setQ(''); field.current?.blur() } }} placeholder="Find, or user@host" aria-label="Find a session or type user@host" title="Ctrl+Shift+P" spellCheck={false} />
+        {rows.length > 0 && <div id="found" role="listbox" aria-label="Found" className="found" onMouseDown={(e) => e.preventDefault()}>{rows.map((r, i) => <div key={r.key} id={`found${i}`} role="option" aria-selected={i === cur} className={i === cur ? 'foundRow on' : 'foundRow'} onClick={() => run(r)}><span aria-hidden className="stripe" style={{ background: r.color }} /><span className="grow cut">{r.name} <span className="muted">{r.sub}</span></span><span className="muted">{r.act}</span></div>)}</div>}</form>
       <div className="tools" role="toolbar" aria-label="Tools" onMouseDown={keepFocus}>
         {tools.map((t) => <button key={t.name} className="tool" title={t.name} aria-label={t.name} aria-pressed={t.on} disabled={t.off} onClick={t.go}><Icon n={t.icon} /><span>{t.name}</span></button>)}
         <div ref={box} className="menuBox"><button className="tool" aria-label="More" title="More" aria-expanded={open} onClick={() => setOpen(!open)}><Icon n="more" /><span>More</span></button>
           {open && <div className="menu" role="group" aria-label="More">{more.map(([n, f]) => <button key={n} onClick={() => { setOpen(false); f() }}>{n}</button>)}</div>}</div>
       </div>
-      <button className="tool" aria-label="Settings" title="Settings" onClick={settings}><Icon n="gear" /><span>Settings</span></button>
+      <button className="tool" aria-label="Settings" title="Settings" aria-pressed={settingsOn} onClick={settings}><Icon n="gear" /><span>Settings</span></button>
     </header>
   )
 }
 
-export interface HostActs { open(s: Session): void; window(s: Session): void; edit(s: Session): void; remove(s: Session): void }
+export interface HostActs { open(s: Session): void; window(s: Session): void; edit(s: Session): void; group(name: string): void; remove(s: Session): void }
 /** Groups as lines, hosts as stops: a filled stop is open. */
 export function Hosts({ shown, all, bad, openIds, current, acts, shells, local }: { shown: Session[]; all: Session[]; bad: string[]; openIds: Set<string>; current?: string | null; acts: HostActs; shells: [string, string][]; local(cmd: string, name: string): void }) {
   const folders = [...new Set(shown.map((s) => s.folder))].sort((a, b) => Number(!!a) - Number(!!b) || a.localeCompare(b))
   return (
     <nav className="hosts" aria-label="Sessions">
-      {folders.map((f) => { const l = shown.filter((s) => s.folder === f); return <section key={f}>{f && <h3 style={{ color: lineOf(l[0]) }}>{f}</h3>}
+      {folders.map((f) => { const l = shown.filter((s) => s.folder === f); return <section key={f}>{f && <h3 style={{ color: lineOf(l[0]) }}><span className="grow">{f}</span><IconBtn n="gear" label={`Edit group ${f}`} onClick={() => acts.group(f)} /></h3>}
         {l.map((s, i) => { const c = lineOf(s); return <div key={s.id} className={s.id === current ? 'srow on' : 'srow'}>
           <span aria-hidden className="track" style={{ background: c, top: i ? 0 : '50%', bottom: i === l.length - 1 ? '50%' : 0 }} /><span aria-hidden className="stop" style={{ borderColor: c, background: openIds.has(s.id) ? c : 'var(--surface)' }} />
           <button className="nm" title={s.kind === 'ssh' ? `${s.user}@${s.host}:${s.port}` : `${s.kind}: ${s.host}${s.kind === 'serial' ? '' : `:${s.port}`}`} onClick={() => acts.open(s)}>{s.name}{s.production && <span className="tag">production</span>}</button>
@@ -58,7 +64,7 @@ export function Hosts({ shown, all, bad, openIds, current, acts, shells, local }
 }
 
 /** Reads the server every few seconds while it is in view; also tells which folder a plain shell is in. */
-export function StatusStrip({ label, color, conn, term, show, follow, onCwd }: { label: string; color: string; conn: string; term: string | null; show: boolean; follow: boolean; onCwd(p: string): void }) {
+export function StatusStrip({ label, color, conn, term, show, follow, onCwd, extra }: { extra: [string, string][]; label: string; color: string; conn: string; term: string | null; show: boolean; follow: boolean; onCwd(p: string): void }) {
   const [r, setR] = useState<{ now: Reading; before: Reading | null } | null>(null), [none, setNone] = useState(false)
   const told = useRef(onCwd); told.current = onCwd
   const want = !!conn && (show || (follow && !!term))
@@ -87,6 +93,7 @@ export function StatusStrip({ label, color, conn, term, show, follow, onCwd }: {
   return (
     <footer className="status" aria-label="Server status"><span className="who"><span aria-hidden className="dot" style={{ background: color }} /><b>{label}</b></span>
       {conn && r && status(r.now, r.before).map((x) => <span key={x.k} className="stat"><span className="muted">{x.k}</span>{x.pct !== undefined && <span aria-hidden className={x.pct >= 90 ? 'meter full' : 'meter'}><span style={{ width: `${x.pct}%` }} /></span>}{x.v}</span>)}
+      {extra.map(([k, v]) => <span key={k} className="stat"><span className="muted">{k}</span>{v}</span>)}
       {conn && none && <span className="muted">This server does not report its status.</span>}
     </footer>
   )
