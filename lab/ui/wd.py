@@ -46,7 +46,7 @@ class App:
         if kind == "SSH" and key: s.find(P + f"//option[@value='{key}']"); s.pick(P + "//label[starts-with(.,'Sign in with')]/select", key)
         if log: s.click(P + "//summary"); s.click(P + "//label[contains(.,'Keep a log')]/input")
         s.btn("Save only"); s.find(f"//button[@aria-label='Connect {name}']")
-    def open(s, name): s.click("//button[normalize-space(.)='Home']"); s.btn(f"Connect {name}")
+    def open(s, name): s.click("//button[normalize-space(.)='Home']"); s.click(f"//button[@aria-label='Connect {name}' or @aria-label='Reopen {name}']")
     def text(s): return s.js("return document.body.innerText")
     def wait(s, fn, t=15, what=""):
         end = time.time() + t

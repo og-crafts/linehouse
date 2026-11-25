@@ -233,5 +233,5 @@ fn reserved(n: &str) -> bool {
 }
 /// A remote name may not choose where a download lands.
 pub fn safe_name(n: &str) -> Result<&str> {
-    if n.is_empty() || n == "." || n == ".." || n.contains(['/', '\\', '\0', ':']) || (cfg!(windows) && reserved(n)) { err("This name cannot be used on this computer.") } else { Ok(n) }
+    if n.is_empty() || n == "." || n == ".." || n.contains(['/', '\0']) || (cfg!(windows) && (n.contains(['\\', ':']) || reserved(n))) { err("This name cannot be used on this computer.") } else { Ok(n) }
 }

@@ -16,7 +16,8 @@ describe('groups', () => {
   })
   it('tells what is its own and can go back', () => {
     expect(own(s({ jump: 'x', user: 'deploy' }), g.W)).toEqual(['jump']); expect(own(s({ jump: '' }), g.W)).toEqual(['jump']); expect(own(s({}), g.W)).toEqual([])
-    expect(own(follow(s({ jump: 'x', user: 'b' })), g.W)).toEqual([])
+    expect(own(follow(s({ jump: 'x', user: 'b' }), g.W), g.W)).toEqual([])
+    expect(follow(s({ user: 'root', keyPath: 'k2', color: '#010101' }), { ...g.W, user: '', color: '', jump: '' })).toMatchObject({ user: 'root', keyPath: '', color: '#010101' })
   })
 })
 it('compares two texts', () => {

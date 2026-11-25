@@ -21,5 +21,5 @@ export function own(s: Session, g: Group | undefined): ('user' | 'keyPath' | 'ju
   return ([g.user && s.user && s.user !== g.user && 'user', g.keyPath && s.keyPath && s.keyPath !== g.keyPath && 'keyPath', g.jump && g.jump !== s.id && s.jump !== null && s.jump !== g.jump && 'jump', g.color && s.color && s.color !== g.color && 'color'] as const).filter((x) => !!x) as ('user' | 'keyPath' | 'jump' | 'color')[]
 }
 /** Back to what the group says. */
-export const follow = (s: Session): Session => ({ ...s, user: s.kind === 'ssh' ? '' : s.user, keyPath: '', jump: null, color: '' })
+export function follow(s: Session, g: Group | undefined): Session { const o = { ...s }; for (const k of own(s, g)) { if (k === 'jump') o.jump = null; else o[k] = '' } return o }
 export function idle(sec: number): string { return sec < 90 ? 'used just now' : sec < 5400 ? `last used ${Math.round(sec / 60)} minutes ago` : sec < 129600 ? `last used ${Math.round(sec / 3600)} hours ago` : `last used ${Math.round(sec / 86400)} days ago` }

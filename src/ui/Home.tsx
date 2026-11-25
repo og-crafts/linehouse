@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { blank, call, type KeyFile, type Session } from '../core/api'
 import type { Workspace } from '../core/extra'
 import { blankGroup, follow, NO_KEY, own, type Group, type Groups } from '../core/groups'
@@ -43,7 +43,7 @@ export function Home({ list, groups, openIds, kept, go, open, show, quick, local
 }
 const KINDS: [Session['kind'], string, number][] = [['ssh', 'SSH', 22], ['rdp', 'Remote desktop', 3389], ['vnc', 'VNC', 5900], ['telnet', 'Telnet', 23], ['serial', 'Serial', 0], ['rlogin', 'Rlogin', 513], ['raw', 'Raw TCP', 23]]
 export function SessionPage({ start, preset, raw, groups, done, close }: { start: Session | null; preset?: Partial<Session>; raw: Session[]; groups: Groups; done(s: Session, connect: boolean): void; close(): void }) {
-  const [s, set] = useState<Session>(start ?? { ...blank(), ...preset }), [err, setErr] = useState(''), [pw, setPw] = useState(''), [pp, setPp] = useState(''), [keys, setKeys] = useState<KeyFile[]>([]), [ports, setPorts] = useState<string[]>([]), [newGroup, setNewGroup] = useState(false)
+  const [s, set] = useState<Session>(start ?? { ...blank(), ...preset }), first = useRef(s), [err, setErr] = useState(''), [pw, setPw] = useState(''), [pp, setPp] = useState(''), [keys, setKeys] = useState<KeyFile[]>([]), [ports, setPorts] = useState<string[]>([]), [newGroup, setNewGroup] = useState(false)
   const p = (x: Partial<Session>) => set((o) => ({ ...o, ...x })), g = s.folder ? groups[s.folder] : undefined, ssh = s.kind === 'ssh'
   const loadKeys = () => void call<KeyFile[]>('key_list').then(setKeys).catch(() => {})
   useEffect(loadKeys, []); useEffect(() => { if (s.kind === 'serial') void call<string[]>('serial_ports').then(setPorts).catch(() => {}) }, [s.kind])
@@ -52,7 +52,9 @@ export function SessionPage({ start, preset, raw, groups, done, close }: { start
   const folders = [...new Set([...raw.map((x) => x.folder), ...Object.keys(groups)])].filter(Boolean).sort()
   const save = async (connect: boolean) => {
     try {
-      const x = await call<Session>('session_save', { session: { ...s, folder: s.folder.trim(), tags: s.tags.filter(Boolean) } }); set(x)
+      // Only what was changed here: a group renamed or a secret saved meanwhile stays.
+      const now = raw.find((y) => y.id === s.id), mine = now ? { ...now, ...Object.fromEntries(Object.entries(s).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(first.current[k as keyof Session]))) } as Session : s
+      const x = await call<Session>('session_save', { session: { ...mine, folder: mine.folder.trim(), tags: mine.tags.filter(Boolean) } }); first.current = x; set(x)
       for (const [v, passphrase] of [[pw, false], [pp, true]] as const) if (v) { if (!(await ready())) return setErr('Saved, without the password: the vault was not opened.'); await call('session_secret', { id: x.id, passphrase, value: v }) }
       done(x, connect)
     } catch (e) { setErr(String(e)) }
@@ -67,7 +69,7 @@ export function SessionPage({ start, preset, raw, groups, done, close }: { start
       {s.kind === 'serial' ? <><label className="f">Serial port<input list="ports" value={s.host} placeholder="COM3 or /dev/ttyUSB0" spellCheck={false} onChange={(e) => p({ host: e.target.value })} /><datalist id="ports">{ports.map((x) => <option key={x} value={x} />)}</datalist></label><label className="f">Speed<input type="number" min={50} value={s.baud} onChange={(e) => p({ baud: Number(e.target.value) })} /></label>{text('Format (add x or h for flow control)', 'serial', '8N1')}</>
         : <>{text('Host', 'host', 'server.example')}<div className="pair">{(ssh || s.kind === 'rlogin' || s.kind === 'rdp') && text('User', 'user', s.kind === 'rdp' ? 'DOMAIN\\name or name' : ssh && g?.user ? `${g.user} (from ${s.folder})` : '')}<label className="f short">Port<input type="number" min={1} max={65535} value={s.port} onChange={(e) => p({ port: Number(e.target.value) })} /></label></div></>}
       {text('Name', 'name', 'Same as the host')}
-      {newGroup ? <label className="f">Group<input autoFocus value={s.folder} placeholder="Name of the new group" onChange={(e) => p({ folder: e.target.value })} /></label> : <label className="f">Group<select value={s.folder} onChange={(e) => { if (e.target.value === '\n') { setNewGroup(true); p({ folder: '' }) } else p({ folder: e.target.value }) }}><option value="">None</option>{folders.map((f) => <option key={f}>{f}</option>)}<option value={'\n'}>New group…</option></select></label>}
+      {newGroup ? <label className="f">Group<input autoFocus value={s.folder} placeholder="Name of the new group" onChange={(e) => p({ folder: e.target.value })} /></label> : <label className="f">Group<select value={s.folder} onChange={(e) => { if (g?.production && !groups[e.target.value]?.production && !s.production) { p({ production: true }); ui.notify('Kept as a production machine. You can change that here.') } if (e.target.value === '\n') { setNewGroup(true); p({ folder: '' }) } else p({ folder: e.target.value }) }}><option value="">None</option>{folders.map((f) => <option key={f}>{f}</option>)}<option value={'\n'}>New group…</option></select></label>}
       <label className="f">Tags<input value={s.tags.join(' ')} onChange={(e) => p({ tags: e.target.value.split(' ') })} /></label>
     </div><div className="col">
       {g && gave.length > 0 && <div className="from" style={{ borderColor: lineOf({ production: g.production, color: g.color, folder: s.folder }) }}><h3>From the {s.folder} group</h3><p>This host gets {gave.join(', ')}. You can change any of it here for this host only.</p></div>}
@@ -113,6 +115,6 @@ export function GroupPage({ name, raw, groups, done, go, reload }: { name: strin
       <p className="muted">A host’s own setting always wins. Group settings stay on this computer.</p>
     </form><div><h2>Hosts</h2>{!name && <p className="muted">Save the group first, then add hosts to it.</p>}
       {hosts.map((s) => { const o = own(s, groups[name]), what = { user: `user ${s.user}`, keyPath: s.keyPath === NO_KEY ? 'no key file' : `key ${s.keyPath.split(/[\\/]/).pop()}`, jump: s.jump === '' ? 'reached directly' : `goes through ${raw.find((x) => x.id === s.jump)?.name ?? 'a deleted host'}`, color: 'own colour' }
-        return <div key={s.id} className="li"><span className="grow">{s.name}<span className="sub">{o.length ? `Own setting: ${o.map((k) => what[k]).join(', ')}` : 'Same as the group'}</span></span>{o.length > 0 && <button className="flat" aria-label={`Use the group’s settings for ${s.name}`} onClick={() => void call('session_save', { session: follow(s) }).then(reload, bad)}>Use the group’s</button>}<button className="flat" aria-label={`Edit ${s.name}`} onClick={() => go({ k: 'session', id: s.id })}>Edit</button></div> })}
+        return <div key={s.id} className="li"><span className="grow">{s.name}<span className="sub">{o.length ? `Own setting: ${o.map((k) => what[k]).join(', ')}` : 'Same as the group'}</span></span>{o.length > 0 && <button className="flat" aria-label={`Use the group’s settings for ${s.name}`} onClick={() => void call('session_save', { session: follow(s, groups[name]) }).then(reload, bad)}>Use the group’s</button>}<button className="flat" aria-label={`Edit ${s.name}`} onClick={() => go({ k: 'session', id: s.id })}>Edit</button></div> })}
       {name && <p><button onClick={() => go({ k: 'session', id: '', preset: { folder: name } })}>Add a host</button></p>}</div></div></section>
 }

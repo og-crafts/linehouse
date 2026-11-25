@@ -35,7 +35,7 @@ export function out(on: (m: TermMsg) => void) { const c = new Channel<ArrayBuffe
 export function channel<T>(on: (m: T) => void) { const c = new Channel<T>(); c.onmessage = on; return c }
 
 /** One connection per session, shared by its terminals, files and tunnels; closed when the last user leaves. */
-export interface Connected { conn: string; saved: boolean; tmux: Probe | null }
+export interface Connected { conn: string; saved: boolean; note: string | null; tmux: Probe | null }
 type Held = { p: Promise<Connected>; n: number; conn: string }
 const held = new Map<string, Held>(), live = new Set<Held>()
 /** `cell`: the terminal its questions show in; without one they show over the window. */

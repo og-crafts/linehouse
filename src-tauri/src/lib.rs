@@ -12,7 +12,7 @@ fn s<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 enum Answer { Host(oneshot::Sender<bool>), Secret(oneshot::Sender<Option<(Zeroizing<String>, bool)>>) }
 struct Live { win: String, conn: Arc<Conn>, files: tokio::sync::OnceCell<Files> }
 type Dropped = (Option<tokio::io::DuplexStream>, Option<tauri::async_runtime::JoinHandle<R<()>>>);
-struct App { dir: PathBuf, store: Store, vault: Arc<Vault>, conns: Mutex<HashMap<String, Arc<Live>>>, terms: Mutex<HashMap<String, (String, Term)>>, pids: Mutex<HashMap<String, ssh::Pid>>, tmuxes: Mutex<HashMap<String, (Tmux, Arc<Conn>)>>, servers: Mutex<HashMap<String, servers::Server>>, tunnels: Mutex<HashMap<String, (String, Tunnel)>>, syncing: Mutex<()>, launch: Mutex<Option<String>>, asks: Arc<Mutex<HashMap<String, Answer>>>, stops: Mutex<HashMap<String, Arc<Stop>>>, places: Mutex<HashMap<String, Arc<Place>>>, drops: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Dropped>>>>, tag: String }
+struct App { dir: PathBuf, store: Store, vault: Arc<Vault>, conns: Mutex<HashMap<String, Arc<Live>>>, terms: Mutex<HashMap<String, (String, Term)>>, pids: Mutex<HashMap<String, ssh::Pid>>, tmuxes: Mutex<HashMap<String, (Tmux, Arc<Conn>)>>, servers: Mutex<HashMap<String, servers::Server>>, tunnels: Mutex<HashMap<String, (String, Tunnel)>>, syncing: Mutex<()>, launch: Mutex<Option<String>>, asks: Arc<Mutex<HashMap<String, Answer>>>, stops: Mutex<HashMap<String, Arc<Stop>>>, places: Mutex<HashMap<String, Arc<Place>>>, drops: Mutex<HashMap<String, (String, Arc<tokio::sync::Mutex<Dropped>>)>>, tag: String }
 /// `keep`: answers to save once the sign-in worked. `cell`: which terminal asks, so the question shows in it.
 struct Asker { app: AppHandle, win: String, cell: String, asks: Arc<Mutex<HashMap<String, Answer>>>, keep: Mutex<Vec<(String, Slot, Zeroizing<String>)>> }
 #[async_trait::async_trait]
@@ -23,6 +23,7 @@ impl Ask for Asker {
         let _ = self.app.emit_to(self.win.as_str(), "ask", serde_json::json!({ "id": id, "t": "host", "cell": self.cell, "host": host, "port": port, "kind": kind, "fingerprint": fingerprint }));
         let a = tokio::time::timeout(std::time::Duration::from_secs(120), r).await;
         self.asks.lock().unwrap().remove(&id);
+        let _ = self.app.emit_to(self.win.as_str(), "ask-end", &id);
         matches!(a, Ok(Ok(true)))
     }
     async fn secret(&self, q: &Question<'_>) -> Option<Zeroizing<String>> {
@@ -31,6 +32,7 @@ impl Ask for Asker {
         let _ = self.app.emit_to(self.win.as_str(), "ask", serde_json::json!({ "id": id, "t": "secret", "cell": self.cell, "title": q.title, "prompt": q.prompt, "echo": q.echo, "slot": q.slot }));
         let a = tokio::time::timeout(std::time::Duration::from_secs(120), r).await;
         self.asks.lock().unwrap().remove(&id);
+        let _ = self.app.emit_to(self.win.as_str(), "ask-end", &id);
         let (v, save) = a.ok().and_then(|x| x.ok()).flatten()?;
         if let Some(slot) = q.slot {
             let mut k = self.keep.lock().unwrap(); k.retain(|x| (x.0.as_str(), x.1) != (q.session, slot));
@@ -42,7 +44,7 @@ impl Ask for Asker {
 }
 /// Nothing is saved for a sign-in that failed.
 fn keep_secrets(a: &App, k: &Asker) -> R<bool> {
-    let l: Vec<_> = k.keep.lock().unwrap().drain(..).collect(); let n = l.len();
+    let l = std::mem::take(&mut *k.keep.lock().unwrap()); let n = l.len();
     for (id, slot, v) in l { put_secret(a, &id, slot == Slot::Passphrase, Some(v))?; }
     Ok(n > 0)
 }
@@ -67,7 +69,12 @@ struct Listed { sessions: Vec<Session>, unreadable: Vec<String>, groups: linehou
 #[tauri::command] fn sessions(a: State<App>) -> R<Listed> { let (sessions, unreadable) = a.store.list().map_err(s)?; Ok(Listed { sessions, unreadable, groups: a.store.groups().map_err(|e| format!("Group settings could not be read: {e}"))? }) }
 #[tauri::command] fn group_save(a: State<App>, from: String, name: String, group: Group) -> R<()> { let _one = a.syncing.lock().unwrap(); a.store.group_save(&from, &name, group).map_err(s) }
 #[tauri::command] fn group_delete(a: State<App>, name: String) -> R<()> { let _one = a.syncing.lock().unwrap(); a.store.group_delete(&name).map_err(s) }
-#[tauri::command] fn session_save(a: State<App>, session: Session) -> R<Session> { a.store.save(session).map_err(s) }
+#[tauri::command] fn session_save(a: State<App>, mut session: Session) -> R<Session> {
+    let _one = a.syncing.lock().unwrap();
+    // Which secrets belong to it is only for the secret commands: a form opened earlier must not undo them.
+    if let Ok(now) = a.store.get(&session.id) { session.password_id = now.password_id; session.passphrase_id = now.passphrase_id; } else { session.password_id = None; session.passphrase_id = None; }
+    a.store.save(session).map_err(s)
+}
 #[tauri::command] fn session_delete(a: State<App>, id: String) -> R<()> {
     let x = a.store.get(&id).map_err(s)?;
     a.store.delete(&id).map_err(s)?;
@@ -77,6 +84,7 @@ struct Listed { sessions: Vec<Session>, unreadable: Vec<String>, groups: linehou
 /// Saves a secret for a session; the value never comes back.
 #[tauri::command] fn session_secret(a: State<App>, id: String, passphrase: bool, value: Option<String>) -> R<Session> { put_secret(&a, &id, passphrase, value.map(Zeroizing::new)) }
 fn put_secret(a: &App, id: &str, passphrase: bool, value: Option<Zeroizing<String>>) -> R<Session> {
+    let _one = a.syncing.lock().unwrap();
     let mut x = a.store.get(id).map_err(s)?;
     let slot = if passphrase { &mut x.passphrase_id } else { &mut x.password_id };
     match value { Some(v) => *slot = Some(a.vault.put(slot.clone(), &v).map_err(s)?), None => if let Some(v) = slot.take() { a.vault.remove(&v).map_err(s)?; } }
@@ -100,7 +108,7 @@ fn doc_ok(n: &str) -> R<()> { if ["prefs", "snippets", "workspaces", "last", "hi
 #[tauri::command] fn host_forget(host: String, port: u16) -> R<()> { linehouse_core::hostkeys::forget(&host, port, &known()?).map_err(s) }
 fn known() -> R<PathBuf> { let d = std::env::home_dir().ok_or("No home folder.")?.join(".ssh"); std::fs::create_dir_all(&d).map_err(s)?; Ok(d.join("known_hosts")) }
 #[derive(Serialize)] #[serde(rename_all = "camelCase")]
-struct Connected { conn: String, saved: bool, tmux: Option<tmux::Probe> }
+struct Connected { conn: String, saved: bool, note: Option<String>, tmux: Option<tmux::Probe> }
 fn ctx(app: &AppHandle, a: &App, w: &WebviewWindow, cell: &str) -> R<(Ctx, Arc<Asker>)> {
     let dir = a.dir.clone(); let k = Arc::new(Asker { app: app.clone(), win: w.label().into(), cell: cell.into(), asks: a.asks.clone(), keep: Default::default() });
     Ok((Ctx { known: known()?, vault: a.vault.clone(), ask: k.clone(), lookup: Arc::new(move |i| Store::open(&dir)?.effective(i)) }, k))
@@ -109,11 +117,11 @@ fn ctx(app: &AppHandle, a: &App, w: &WebviewWindow, cell: &str) -> R<(Ctx, Arc<A
     let x = a.store.effective(&id).map_err(s)?;
     let (cx, k) = ctx(&app, &a, &w, &cell)?;
     let c = ssh::connect(&cx, &x).await.map_err(s)?;
-    let saved = keep_secrets(&a, &k).unwrap_or(false);
+    let (saved, note) = match keep_secrets(&a, &k) { Ok(x) => (x, None), Err(e) => (false, Some(format!("The password was not saved: {e}"))) };
     let tmux = if x.tmux == TmuxMode::Off { None } else { tmux::probe(&c).await.unwrap_or(None) };
     let cid = new_id();
     a.conns.lock().unwrap().insert(cid.clone(), Arc::new(Live { win: w.label().into(), conn: c, files: Default::default() }));
-    Ok(Connected { conn: cid, saved, tmux })
+    Ok(Connected { conn: cid, saved, note, tmux })
 }
 #[tauri::command] async fn tmux_preview(a: State<'_, App>, conn: String, name: String) -> R<Vec<String>> { tmux::preview(&live(&a, &conn)?.conn, &name).await.map_err(s) }
 #[tauri::command] async fn tmux_end(a: State<'_, App>, conn: String, name: String) -> R<()> { tmux::end(&live(&a, &conn)?.conn, &name).await.map_err(s) }
@@ -242,12 +250,12 @@ fn sync_dir(a: &App) -> R<Option<PathBuf>> { Ok(a.store.doc("sync").map_err(s)?.
     let _one = a.syncing.lock().unwrap();
     let Some(d) = sync_dir(&a)? else { return Err("The shared folder is off.".into()) };
     let mut base: sync::Base = a.store.doc("sync").map_err(s)?.and_then(|v| serde_json::from_value(v["base"].clone()).ok()).unwrap_or_default();
-    let had = a.store.get(&id).map_err(s)?;
+    let had = a.store.get(&id).ok();
     sync::decide(&a.store, &d, &mut base, &id, mine, &seen).map_err(s)?;
     a.store.set_doc("sync", &serde_json::json!({ "dir": d, "base": base })).map_err(s)?;
     // What the session no longer uses leaves the vault; a locked vault keeps it until the next clean-up by hand.
     let left = a.store.get(&id).ok();
-    for v in [had.password_id, had.passphrase_id].into_iter().flatten() { if !left.as_ref().is_some_and(|x| x.password_id.as_ref() == Some(&v) || x.passphrase_id.as_ref() == Some(&v)) { let _ = a.vault.remove(&v); } }
+    for v in had.into_iter().flat_map(|h| [h.password_id, h.passphrase_id]).flatten() { if !left.as_ref().is_some_and(|x| x.password_id.as_ref() == Some(&v) || x.passphrase_id.as_ref() == Some(&v)) { let _ = a.vault.remove(&v); } }
     Ok(())
 }
 /// A new window on the same sessions. It gets its own connections.
@@ -260,6 +268,8 @@ fn sync_dir(a: &App) -> R<Option<PathBuf>> { Ok(a.store.doc("sync").map_err(s)?.
 fn wanted(args: &[String]) -> Option<String> { args.iter().skip(1).find(|x| !x.starts_with('-')).map(|x| x.chars().filter(|c| !c.is_control()).take(300).collect()) }
 async fn close_window(app: AppHandle, label: String) {
     let a = app.state::<App>();
+    // A half-sent file ends here: without its sender it is short, so nothing of it stays on the server.
+    a.drops.lock().unwrap().retain(|id, x| { if x.0 == label { a.stops.lock().unwrap().remove(id); } x.0 != label });
     let t: Vec<Term> = { let mut m = a.terms.lock().unwrap(); let k: Vec<_> = m.iter().filter(|(_, v)| v.0 == label).map(|(k, _)| k.clone()).collect(); { let mut p = a.pids.lock().unwrap(); for x in &k { p.remove(x); } } k.iter().filter_map(|k| m.remove(k)).map(|x| x.1).collect() };
     for x in t { x.close().await; }
     let c: Vec<String> = a.conns.lock().unwrap().iter().filter(|(_, v)| v.win == label).map(|(k, _)| k.clone()).collect();
@@ -398,23 +408,23 @@ async fn send_up(a: &App, conn: &str, from: &std::path::Path, dir: &str, over: O
     a.stops.lock().unwrap().remove(&job_id); x
 }
 /// A file dropped on the window arrives in pieces: the page has its bytes, never its path.
-#[tauri::command] async fn drop_open(a: State<'_, App>, conn: String, dir: String, name: String, size: u64, over: Over, job_id: String, out: Channel<(u64, u64)>) -> R<()> {
+#[tauri::command] async fn drop_open(w: WebviewWindow, a: State<'_, App>, conn: String, dir: String, name: String, size: u64, over: Over, job_id: String, out: Channel<(u64, u64)>) -> R<()> {
     let l = files(&a, &conn).await?; let to = linehouse_core::files::join(&dir, safe_name(&name).map_err(s)?);
-    let (st, pr) = job(&a, &job_id, out); let (w, r) = tokio::io::duplex(1 << 20);
+    let (st, pr) = job(&a, &job_id, out); let (tx, r) = tokio::io::duplex(1 << 20);
     let task = tauri::async_runtime::spawn(async move { let f = l.files.get().unwrap(); f.upload_from(r, size, &to, over, &st, &pr).await.map_err(s) });
-    a.drops.lock().unwrap().insert(job_id, Arc::new(tokio::sync::Mutex::new((Some(w), Some(task))))); Ok(())
+    a.drops.lock().unwrap().insert(job_id, (w.label().into(), Arc::new(tokio::sync::Mutex::new((Some(tx), Some(task)))))); Ok(())
 }
 #[tauri::command] async fn drop_chunk(a: State<'_, App>, request: Request<'_>) -> R<()> {
     use tokio::io::AsyncWriteExt;
     let id = request.headers().get("id").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
     let InvokeBody::Raw(b) = request.body() else { return Err("Bytes expected.".into()) };
-    let d = a.drops.lock().unwrap().get(&id).cloned().ok_or("This upload has ended.")?;
+    let d = a.drops.lock().unwrap().get(&id).map(|x| x.1.clone()).ok_or("This upload has ended.")?;
     let mut g = d.lock().await; let w = g.0.as_mut().ok_or("This upload has ended.")?;
     w.write_all(b).await.map_err(|_| "Stopped.".to_string())
 }
 /// `ok` false: the page could not read the file. What has arrived so far is thrown away.
 #[tauri::command] async fn drop_close(a: State<'_, App>, job_id: String, ok: bool) -> R<()> {
-    let d = a.drops.lock().unwrap().remove(&job_id).ok_or("This upload has ended.")?;
+    let d = a.drops.lock().unwrap().remove(&job_id).ok_or("This upload has ended.")?.1;
     if !ok { if let Some(x) = a.stops.lock().unwrap().get(&job_id) { x.stop() } }
     let task = { let mut g = d.lock().await; g.0 = None; g.1.take() };
     let r = match task { Some(t) => t.await.map_err(s)?, None => Ok(()) };

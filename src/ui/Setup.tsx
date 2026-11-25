@@ -7,7 +7,7 @@ import { addr, type Go } from './Home'
 import { LOOKS, PREFS, readPrefs, ui, type Look, type Prefs } from './state'
 import { version } from '../../package.json'
 const bad = (e: unknown) => ui.notify(String(e))
-export interface Change { id: string; why: 'target' | 'production' | 'both' | 'removed'; mine: Brief; theirs: Brief | null; seen: string }
+export interface Change { id: string; why: 'new' | 'target' | 'production' | 'both' | 'removed'; mine: Brief | null; theirs: Brief | null; seen: string }
 interface Brief { name: string; host: string; port: number; user: string; folder: string; production: boolean }
 export interface Report { sent: number; received: number; removed: number; pending: Change[]; unreadable: string[] }
 export function Settings({ p, save, go, list, pending }: { p: Prefs; save(p: Prefs): void; go: Go; list: Session[]; pending: number }) {
@@ -31,6 +31,7 @@ export function Settings({ p, save, go, list, pending }: { p: Prefs; save(p: Pre
       <button className="li" onClick={() => go({ k: 'import' })}><span className="grow">Import sessions<span className="sub">OpenSSH, PuTTY or MobaXterm files</span></span><span className="link">Open</span></button>
       <div className="li"><span className="grow">Linehouse {version}<span className="sub" role="status">{up || 'By OGCrafts'}</span></span><button className="flat" onClick={() => void checkUpdates(setUp)}>Check for updates</button></div></section></div></section>
 }
+const both = (b: Brief) => [b.name, where(b), b.folder && `group ${b.folder}`, b.production ? 'production' : 'not production'].filter(Boolean).join(', ')
 const where = (b: Brief) => `${b.user ? `${b.user}@` : ''}${b.host}:${b.port}`
 export function SyncPage({ report, run, off }: { report: Report | null; run(): Promise<string>; off(): void }) {
   const [dir, setDir] = useState<string | null>(null), [m, setM] = useState(''), [busy, setBusy] = useState(false)
@@ -39,11 +40,11 @@ export function SyncPage({ report, run, off }: { report: Report | null; run(): P
   const choose = () => call<string | null>('sync_choose').then((d) => { if (d) { setDir(d); void check() } }, bad)
   const decide = async (c: Change, mine: boolean) => { setBusy(true); try { await call('sync_decide', { id: c.id, mine, seen: c.seen }) } catch (e) { bad(e) } await check() }
   const list = dir ? report?.pending ?? [] : []
-  const say = (c: Change) => c.why === 'removed' ? 'Deleted on the other computer' : c.why === 'target' ? `Goes somewhere else on the other computer: from ${where(c.mine)} to ${where(c.theirs!)}. Its saved password won’t be used there.` : c.why === 'production' ? 'No longer marked as production on the other computer. The warnings here would go.' : `Changed here and on the other computer. Here: ${c.mine.name}, ${where(c.mine)}. There: ${c.theirs!.name}, ${where(c.theirs!)}.`
+  const say = (c: Change) => c.why === 'new' ? `New on the other computer, in the group ${c.theirs!.folder}: ${where(c.theirs!)}. That group’s user, key and way in would be used for it.` : c.why === 'removed' ? `Deleted on the other computer.${c.mine!.production ? ' It is marked as production here.' : ''} Its saved passwords go too.` : c.why === 'target' ? where(c.mine!) === where(c.theirs!) ? `Moved to the group ${c.theirs!.folder || 'none'} on the other computer. What the groups here give would change how it connects.` : `Goes somewhere else on the other computer: from ${where(c.mine!)} to ${where(c.theirs!)}. Its saved password won’t be used there.` : c.why === 'production' ? 'No longer marked as production on the other computer. The warnings here would go.' : `Changed here and on the other computer. Here: ${both(c.mine!)}. There: ${both(c.theirs!)}.`
   return <section className="sheet" aria-label="Folder sync"><div className="narrow wide2"><div className="bar"><h1 className="grow">Folder sync</h1>{dir && <><button disabled={busy} onClick={() => void call('sync_off').then(() => { setDir(null); setM(''); off() }, bad)}>Stop using it</button><button className="primary" disabled={busy} onClick={() => void check()}>Check now</button></>}</div>
     <p>Keeps hosts the same on your computers through a folder you already sync.</p>
     <label className="f">Folder<span className="bar nowrap"><input className="mono" readOnly value={dir ?? ''} placeholder="Off" /><button type="button" disabled={busy} onClick={() => void choose()}>{dir ? 'Change' : 'Choose folder…'}</button></span></label><p role="status" className="muted">{m}</p>
-    {list.length > 0 && <><h2>{list.length} {list.length === 1 ? 'change' : 'changes'} to look at</h2>{list.map((c) => <div key={c.id} className="li wrap"><span className="grow">{c.mine.name}<span className="sub">{say(c)}</span></span><button disabled={busy} onClick={() => void decide(c, true)}>{c.why === 'removed' ? 'Keep it' : 'Keep mine'}</button><button disabled={busy} className={c.why === 'removed' ? 'danger' : 'primary'} onClick={() => void decide(c, false)}>{c.why === 'removed' ? 'Delete here too' : 'Take theirs'}</button></div>)}</>}
+    {list.length > 0 && <><h2>{list.length} {list.length === 1 ? 'change' : 'changes'} to look at</h2>{list.map((c) => <div key={c.id} className="li wrap"><span className="grow">{(c.mine ?? c.theirs)!.name}<span className="sub">{say(c)}</span></span>{c.why !== 'new' && <button disabled={busy} onClick={() => void decide(c, true)}>{c.why === 'removed' ? 'Keep it' : 'Keep mine'}</button>}<button disabled={busy} className={c.why === 'removed' ? 'danger' : 'primary'} onClick={() => void decide(c, false)}>{c.why === 'removed' ? 'Delete here too' : c.why === 'new' ? 'Add it' : 'Take theirs'}</button></div>)}</>}
     <div className="two"><div><h2>Goes in the folder</h2><p>Names, addresses, users, group names, tags and colours.</p></div><div><h2>Never goes in it</h2><p>Passwords, keys, commands, tunnels, jump hosts, group settings and which servers you trust.</p></div></div></div></section>
 }
 export function ImportPage({ list, folders, close, done }: { list: Session[]; folders: string[]; close(): void; done(): void }) {

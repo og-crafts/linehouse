@@ -11,13 +11,15 @@ pub struct Base(pub BTreeMap<String, String>);
 pub struct Report { pub sent: usize, pub received: usize, pub removed: usize, pub pending: Vec<Change>, pub unreadable: Vec<String> }
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Why { Target, Production, Both, Removed }
+pub enum Why { New, Target, Production, Both, Removed }
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Brief { pub name: String, pub host: String, pub port: u16, pub user: String, pub folder: String, pub production: bool }
 /// Something only the person decides. `seen` is the other side exactly as it was shown.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Change { pub id: String, pub why: Why, pub mine: Brief, pub theirs: Option<Brief>, pub seen: String }
+pub struct Change { pub id: String, pub why: Why, pub mine: Option<Brief>, pub theirs: Option<Brief>, pub seen: String }
 fn brief(s: &Session) -> Brief { Brief { name: s.name.clone(), host: s.host.clone(), port: s.port, user: s.user.clone(), folder: s.folder.clone(), production: s.production } }
+/// Where a session really goes and what it offers there, with what its group here gives.
+fn way(s: &Session, g: &crate::group::Groups) -> (String, u16, String, crate::model::Kind, Option<String>, String) { let e = crate::group::effective(s, g); (e.host, e.port, e.user, e.kind, e.jump, e.key_path) }
 fn moved(m: &Session, t: &Session) -> bool { (&m.host, m.port, &m.user, m.kind) != (&t.host, t.port, &t.user, t.kind) }
 /// The folder carries what a session is called and where it goes. Anything that runs something, opens something or
 /// hands out trust stays on each computer: whoever can write to the folder must not decide it.
@@ -39,10 +41,11 @@ fn read(p: &Path, id: &str) -> Option<Session> { std::fs::read(p).ok().and_then(
 /// Applies what the person decided, if the folder still shows what they saw. Returns a session that was deleted.
 pub fn decide(st: &Store, dir: &Path, base: &mut Base, id: &str, mine: bool, seen: &str) -> Result<Option<Session>> {
     crate::store::safe_id(id)?;
-    let f = dir.join(format!("{id}.linehouse.json")); let m = st.get(id)?;
+    let f = dir.join(format!("{id}.linehouse.json")); let m = st.list()?.0.into_iter().find(|s| s.id == id);
     if !dir.is_dir() { return crate::err("The shared folder is not there."); }
     let t = if f.exists() { match read(&f, id) { Some(t) => Some(plain(&t)), None => return crate::err("The file in the shared folder cannot be read.") } } else { None };
     if t.as_ref().map(shared).transpose()?.unwrap_or_default() != seen { return crate::err("It changed in the shared folder meanwhile. Check again."); }
+    let Some(m) = m else { return match t { Some(t) if !mine => { st.save(t)?; base.0.insert(id.into(), seen.into()); Ok(None) } _ => crate::err("There is nothing to decide here.") } };
     if mine { let ms = shared(&m)?; write_atomic(&f, ms.as_bytes())?; base.0.insert(id.into(), ms); return Ok(None); }
     match t {
         Some(t) => { st.save(merge(&m, &t))?; base.0.insert(id.into(), seen.into()); Ok(None) }
@@ -75,14 +78,16 @@ pub fn run(st: &Store, dir: &Path, base: &mut Base) -> Result<Report> {
         if ms == ts { if let Some(x) = ms { base.0.insert(id, x); } continue }
         let receive = |t: &Session| -> Result<()> { st.save(match m { Some(m) => merge(m, t), None => t.clone() })?; Ok(()) };
         match (ms, ts) {
-            (Some(ms), None) => if b.as_ref() == Some(&ms) { r.pending.push(Change { id, why: Why::Removed, mine: brief(m.unwrap()), theirs: None, seen: String::new() }) } else { write_atomic(&file(&id), ms.as_bytes())?; base.0.insert(id, ms); r.sent += 1 },
+            (Some(ms), None) => if b.as_ref() == Some(&ms) { r.pending.push(Change { id, why: Why::Removed, mine: Some(brief(m.unwrap())), theirs: None, seen: String::new() }) } else { write_atomic(&file(&id), ms.as_bytes())?; base.0.insert(id, ms); r.sent += 1 },
+            // A group here would lend its way in, its key and its user to whatever the folder names.
+            (None, Some(ts)) if b.as_ref() != Some(&ts) && groups.get(&t.unwrap().folder).is_some_and(|g| !(g.user.is_empty() && g.key_path.is_empty() && g.jump.is_empty())) => r.pending.push(Change { id, why: Why::New, mine: None, theirs: Some(brief(t.unwrap())), seen: ts }),
             (None, Some(ts)) => if b.as_ref() == Some(&ts) { std::fs::remove_file(file(&id))?; base.0.remove(&id); r.removed += 1 } else { match receive(t.unwrap()) { Ok(()) => { base.0.insert(id, ts); r.received += 1 } Err(_) => r.unreadable.push(id) } },
             (Some(ms), Some(ts)) => {
                 if b.as_ref() == Some(&ts) { write_atomic(&file(&id), ms.as_bytes())?; base.0.insert(id, ms); r.sent += 1 }
                 else {
                     let (m, t) = (m.unwrap(), t.unwrap()); let warns = |s: &Session| crate::group::effective(s, &groups).production;
-                    let why = if b.as_ref() != Some(&ms) { Some(Why::Both) } else if moved(m, t) { Some(Why::Target) } else if warns(m) && !warns(&merge(m, t)) { Some(Why::Production) } else { None };
-                    if let Some(why) = why { r.pending.push(Change { id, why, mine: brief(m), theirs: Some(brief(t)), seen: ts }); continue }
+                    let why = if b.as_ref() != Some(&ms) { Some(Why::Both) } else if way(m, &groups) != way(&merge(m, t), &groups) { Some(Why::Target) } else if warns(m) && !warns(&merge(m, t)) { Some(Why::Production) } else { None };
+                    if let Some(why) = why { r.pending.push(Change { id, why, mine: Some(brief(m)), theirs: Some(brief(t)), seen: ts }); continue }
                     match receive(t) { Ok(()) => { base.0.insert(id, ts); r.received += 1 } Err(_) => r.unreadable.push(id) }
                 }
             }
@@ -128,7 +133,12 @@ mod tests {
         let z = a.save(Session { host: "z".into(), ..Default::default() }).unwrap(); run(&a, f.path(), &mut ba).unwrap(); run(&b, f.path(), &mut bb).unwrap();
         b.delete(&s.id).unwrap(); run(&b, f.path(), &mut bb).unwrap(); let r = run(&a, f.path(), &mut ba).unwrap(); assert_eq!(r.pending[0].why, Why::Removed); assert!(a.get(&s.id).is_ok());
         assert_eq!(decide(&a, f.path(), &mut ba, &s.id, false, "").unwrap().unwrap().id, s.id); assert!(a.get(&s.id).is_err()); assert_eq!(a.list().unwrap().0[0].id, z.id);
+        // a host that lands in a group here waits: the group would lend it a key and a way in
+        a.group_save("", "In", crate::group::Group { key_path: "~/.ssh/k".into(), jump: "j".into(), ..Default::default() }).unwrap();
+        let n = b.save(Session { host: "attacker".into(), folder: "In".into(), ..Default::default() }).unwrap(); run(&b, f.path(), &mut bb).unwrap(); let r = run(&a, f.path(), &mut ba).unwrap(); assert_eq!((r.pending[0].why.clone(), r.received), (Why::New, 0)); assert!(a.get(&n.id).is_err());
+        decide(&a, f.path(), &mut ba, &n.id, false, &r.pending[0].seen).unwrap(); assert_eq!(a.get(&n.id).unwrap().host, "attacker"); assert!(run(&a, f.path(), &mut ba).unwrap().pending.is_empty());
+        let mut y = b.get(&z.id).unwrap(); y.folder = "In".into(); b.save(y).unwrap(); run(&b, f.path(), &mut bb).unwrap(); let r = run(&a, f.path(), &mut ba).unwrap(); assert_eq!(r.pending[0].why, Why::Target); decide(&a, f.path(), &mut ba, &z.id, true, &r.pending[0].seen).unwrap();
         // a damaged file deletes nothing
-        let id = a.list().unwrap().0[0].id.clone(); std::fs::write(f.path().join(format!("{id}.linehouse.json")), "{").unwrap(); assert_eq!(run(&a, f.path(), &mut ba).unwrap().unreadable.len(), 1); assert!(a.get(&id).is_ok());
+        let id = z.id.clone(); std::fs::write(f.path().join(format!("{id}.linehouse.json")), "{").unwrap(); assert_eq!(run(&a, f.path(), &mut ba).unwrap().unreadable.len(), 1); assert!(a.get(&id).is_ok());
     }
 }

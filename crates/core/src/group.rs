@@ -33,11 +33,14 @@ impl Store {
     /// An unreadable file is an error: without it a production group would lose its warning.
     pub fn groups(&self) -> Result<Groups> { Ok(match self.doc("groups")? { Some(v) => serde_json::from_value(v)?, None => Groups::new() }) }
     pub fn effective(&self, id: &str) -> Result<Session> { Ok(effective(&self.get(id)?, &self.groups()?)) }
+    /// A host that cannot be read now would be left behind, without its group's warning.
+    fn all_readable(&self) -> Result<()> { let n = self.list()?.1.len(); if n > 0 { return err(format!("{n} sessions cannot be read. Nothing was changed.")); } Ok(()) }
     /// Saves a group; with another name its hosts move along. `from` "" makes a new one.
     pub fn group_save(&self, from: &str, name: &str, g: Group) -> Result<()> {
         let name = check(name)?;
         let mut all = self.groups()?;
         let renamed = from != name;
+        if renamed && !from.is_empty() { self.all_readable()?; }
         if renamed && (all.contains_key(name) || self.list()?.0.iter().any(|s| s.folder == name)) { return err("There is already a group with this name."); }
         // Under both names while the hosts move: none of them is without its group at any moment.
         all.insert(name.into(), g);
@@ -50,6 +53,7 @@ impl Store {
     }
     /// The group goes; its hosts stay and keep what it gave them, written into each.
     pub fn group_delete(&self, name: &str) -> Result<()> {
+        self.all_readable()?;
         let mut all = self.groups()?;
         for s in self.list()?.0.into_iter().filter(|s| s.folder == name) {
             let mut e = effective(&s, &all);
@@ -84,6 +88,7 @@ mod tests {
         st.group_save("A", "D", g).unwrap();
         assert_eq!(st.get(&x.id).unwrap().folder, "D"); assert_eq!(st.get(&x.id).unwrap().user, ""); let e = st.effective(&x.id).unwrap(); assert!(e.production && e.user == "u");
         st.group_delete("D").unwrap(); let y = st.get(&x.id).unwrap(); assert!(y.production && y.user == "u" && y.folder.is_empty() && !st.groups().unwrap().contains_key("D"));
+        std::fs::write(d.path().join("sessions/x.json"), "{").unwrap(); st.group_save("", "E", Group::default()).unwrap(); assert!(st.group_save("E", "F", Group::default()).is_err() && st.group_delete("E").is_err());
         std::fs::write(d.path().join("groups.json"), "{").unwrap(); assert!(st.effective(&x.id).is_err());
     }
 }

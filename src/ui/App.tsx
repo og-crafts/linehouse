@@ -32,6 +32,7 @@ const readKept = (v: unknown): Record<string, Kept> => Object.fromEntries(Object
 const nid = () => crypto.randomUUID()
 export function App() {
   const [raw, setRaw] = useState<Session[]>([]), [groups, setGroups] = useState<Groups>({}), [bad, setBad] = useState<string[]>([]), [pages, setPages] = useState<Page[]>([]), [docs, setDocs] = useState<Record<string, { doc: Doc; session: string }>>({}), dirtyDocs = useRef(new Set<string>()), [steps, setSteps] = useState<StepAt[]>([]), [paste, setPaste] = useState<{ p: PasteAsk; done(t: string | null): void } | null>(null), [spaces, setSpaces] = useState<Workspace[]>([]), [report, setReport] = useState<Report | null>(null), [kept, setKept] = useState<Record<string, Kept>>({}), [wish, setWish] = useState(0), [, redraw] = useState(0), [tabs, setTabs] = useState<Tab[]>([]), [cur, setCur] = useState('home'), [items, setItems] = useState<Record<string, Leaf>>({}), [prefs, setPrefs] = useState<Prefs>(PREFS), [boxes, setBoxes] = useState<Box[]>([]), [asks, setAsks] = useState<Ask[]>([]), [note, setNote] = useState(''), [about, setAbout] = useState(false), [drawer, setDrawer] = useState(false), [multi, setMulti] = useState(false), [view, setView] = useState<'' | 'files' | 'hosts'>(''), [infos, setInfos] = useState<Record<string, Info>>({}), [shells, setShells] = useState<[string, string][]>([]), [snips, setSnips] = useState<Snip[]>([])
+  const prodOf = (l?: Leaf) => !!l && (l.session ? listRef.current.find((x) => x.id === l.session)?.production ?? l.production : false)
   const [cmdBar, setCmdBar] = useState(false), [rec, setRec] = useState<string | null>(null), [last, setLast] = useState<SavedTab[]>([])
   const list = useMemo(() => raw.map((s) => effective(s, groups)), [raw, groups])
   const recRef = useRef<string | null>(null); recRef.current = rec
@@ -45,7 +46,7 @@ export function App() {
     ui.paste = (p) => new Promise((r) => setPaste({ p, done: (v) => { setPaste(null); r(v) } }))
     ui.notify = (m) => { setNote(m); setTimeout(() => setNote((x) => (x === m ? '' : x)), 6000) }
     const win = getCurrentWebviewWindow(), main = win.label === 'main'
-    const off = win.listen<Ask>('ask', (e) => { setAsks((l) => [...l, e.payload]); const c = e.payload.cell; if (c && shows.current !== c && seen.current[c]) ui.notify(`${seen.current[c].title} waits for an answer.`) }), off3 = win.listen<StepAt>('step', (e) => setSteps((l) => [...l, e.payload].slice(-200))), off4 = win.listen<string>('server-ended', (e) => serverEnded(e.payload)), off2 = win.listen<string>('launch', (e) => void launch(e.payload))
+    const off = win.listen<Ask>('ask', (e) => { setAsks((l) => [...l, e.payload]); const c = e.payload.cell; if (c && shows.current !== c && seen.current[c]) ui.notify(`${seen.current[c].title} waits for an answer.`) }), off3 = win.listen<StepAt>('step', (e) => setSteps((l) => [...l, e.payload].slice(-200))), off4 = win.listen<string>('server-ended', (e) => serverEnded(e.payload)), off5 = win.listen<string>('ask-end', (e) => setAsks((l) => l.filter((a) => a.id !== e.payload))), off2 = win.listen<string>('launch', (e) => void launch(e.payload))
     void (async () => {
       if (main) await syncNow().then((m) => m && ui.notify(m))
       await reload()
@@ -61,7 +62,7 @@ export function App() {
     const tick = () => redraw((n) => n + 1); watchers.add(tick)
     void call<unknown>('doc_get', { name: 'kept' }).then((v) => setKept((k) => ({ ...readKept(v), ...k })), () => {})
     void call<unknown>('doc_get', { name: 'workspaces' }).then((v) => setSpaces(readWorkspaces(v)), () => {})
-    return () => { watchers.delete(tick); for (const o of [off, off2, off3, off4]) void o.then((f) => f()) }
+    return () => { watchers.delete(tick); for (const o of [off, off2, off3, off4, off5]) void o.then((f) => f()) }
   }, [])
   const reload = () => call<{ sessions: Session[]; unreadable: string[]; groups: Groups }>('sessions').then((r) => { listRef.current = r.sessions.map((s) => effective(s, r.groups)); setRaw(r.sessions); setGroups(r.groups); setBad(r.unreadable) }, (e) => ui.notify(String(e)))
   /** Empty when there is nothing to tell. */
@@ -81,7 +82,7 @@ export function App() {
   // Read at the moment a key is pressed, so nothing stale is used. Off while typing to several or recording.
   const now = useRef({ prefs, infos, items, multi, rec, snips }); now.current = { prefs, infos, items, multi, rec, snips }
   const assists = useRef(new Map<string, Assist>())
-  const assistFor = (id: string) => { const m = assists.current; let a = m.get(id); if (!a) m.set(id, a = { host: () => { const n = now.current, l = n.items[id], i = n.infos[id]; if (!l || !n.prefs.suggest || n.multi || n.rec !== null) return null; const s = listRef.current.find((x) => x.id === l.session); if (l.session ? s?.kind !== 'ssh' || !i?.conn : false) return null; const key = l.session ?? 'local'; return { id: key, on: !n.prefs.suggestOff.split(',').includes(key) && (!l.production || n.prefs.suggestProd), conn: i?.conn ?? '', cwd: i?.cwd ?? '' } }, snippets: () => now.current.snips, off: (k) => { const p = now.current.prefs; save({ ...p, suggestOff: [...new Set([...p.suggestOff.split(',').filter(Boolean), k])].join(',') }); ui.notify('Suggestions are off for this host. Settings turns them on again.') } }); return a }
+  const assistFor = (id: string) => { const m = assists.current; let a = m.get(id); if (!a) m.set(id, a = { host: () => { const n = now.current, l = n.items[id], i = n.infos[id]; if (!l || !n.prefs.suggest || n.multi || n.rec !== null) return null; const s = listRef.current.find((x) => x.id === l.session); if (l.session ? s?.kind !== 'ssh' || !i?.conn : false) return null; const key = l.session ?? 'local'; return { id: key, on: !n.prefs.suggestOff.split(',').includes(key) && (!(s?.production ?? l.production) || n.prefs.suggestProd), conn: i?.conn ?? '', cwd: i?.cwd ?? '' } }, snippets: () => now.current.snips, off: (k) => { const p = now.current.prefs; save({ ...p, suggestOff: [...new Set([...p.suggestOff.split(',').filter(Boolean), k])].join(',') }); ui.notify('Suggestions are off for this host. Settings turns them on again.') } }); return a }
   const openTabs = (l: SavedTab[]) => {
     const fresh = l.map((t) => renew(t, nid)).map((t) => ({ ...t, id: nid() }))
     // A session deleted meanwhile becomes a note in its place, not a broken tab.
@@ -99,7 +100,7 @@ export function App() {
     return () => { clearTimeout(t); for (const e of ['keydown', 'pointerdown', 'wheel']) removeEventListener(e, f, true) }
   }, [prefs.idleLock])
   const launch = async (a: string) => { const s = listRef.current.find((x) => x.name === a); if (s) return openSession(s); const t = parseTarget(a); if (t && await ui.confirm('Connect?', `${t.user}@${t.host}:${t.port}`, 'Connect')) void quick(a) }
-  const targets = (): Target[] => tabs.flatMap((t) => leaves(t.tree)).flatMap((id) => { const l = items[id], w = writers.current.get(id), s = list.find((x) => x.id === l?.session); return l && w ? [{ id, title: l.title, production: l.production, tags: s?.tags ?? [], folder: s?.folder ?? '', write: w }] : [] })
+  const targets = (): Target[] => tabs.flatMap((t) => leaves(t.tree)).flatMap((id) => { const l = items[id], w = writers.current.get(id), s = list.find((x) => x.id === l?.session); return l && w ? [{ id, title: l.title, production: prodOf(l), tags: s?.tags ?? [], folder: s?.folder ?? '', write: w }] : [] })
   const tab = tabs.find((t) => t.id === cur), focus = tab ? items[tab.at] : undefined
   const shows = useRef(''); shows.current = focus?.id ?? ''
   const cur1 = list.find((x) => x.id === focus?.session), focusSsh = cur1?.kind === 'ssh', here = focus ? infos[focus.id] : undefined
@@ -114,6 +115,8 @@ export function App() {
   const record = async () => { if (rec !== null) return; if (await ui.confirm('Record what you type?', 'Everything you type in terminals is kept until you stop, passwords too. Do not type secrets while recording.', 'Record')) setRec('') }
   const doSplit = (dir: 'row' | 'col') => { if (!tab || !focus) return; const l = { ...focus, id: nid() }; setItems((i) => ({ ...i, [l.id]: l })); setTabs((x) => x.map((t) => (t.id === tab.id ? { ...t, tree: split(t.tree, t.at, l.id, dir), at: l.id } : t))) }
   const closeLeaf = useCallback((id: string) => {
+    // Nobody is left to see its question.
+    setAsks((l) => l.filter((a) => { if (a.cell !== id) return true; void call('answer', { id: a.id, yes: false, value: null, save: false }).catch(() => {}); return false }))
     setTabs((x) => x.flatMap((t) => { if (!leaves(t.tree).includes(id)) return [t]; const n = remove(t.tree, id); return n ? [{ ...t, tree: n, at: leaves(n).includes(t.at) ? t.at : leaves(n)[0] }] : [] }))
     setItems((i) => { const { [id]: _, ...r } = i; return r }); writers.current.delete(id); assists.current.delete(id)
   }, [])
@@ -129,8 +132,8 @@ export function App() {
   const broadcast = useCallback((tree: Tree, d: string, self: (d: string) => void) => { if (recRef.current !== null) setRec((r) => (r === null ? r : (r + d).slice(0, 20000))); if (!multiRef.current) return self(d); for (const id of leaves(tree)) writers.current.get(id)?.(d) }, [])
   const toggleMulti = async () => {
     if (multi || !tab) return setMulti(false)
-    const l = leaves(tab.tree).map((i) => items[i]), prod = l.filter((x) => x.production)
-    if (prod.length && !(await ui.confirm('Type to production servers?', `Everything you type goes to:\n${l.map((x) => (x.production ? `${x.title} (production)` : x.title)).join('\n')}`, 'Type to all', true))) return
+    const l = leaves(tab.tree).map((i) => items[i]), prod = l.filter(prodOf)
+    if (prod.length && !(await ui.confirm('Type to production servers?', `Everything you type goes to:\n${l.map((x) => (prodOf(x) ? `${x.title} (production)` : x.title)).join('\n')}`, 'Type to all', true))) return
     setMulti(true)
   }
   // Any change of tab or of the terminals in it ends "type to all": the list you agreed to has changed.
@@ -153,7 +156,7 @@ export function App() {
     return t && !same ? [{ key: 'new', name: `Connect to ${t.user}@${t.host}`, sub: t.port === 22 ? 'As a new host' : `Port ${t.port}, as a new host`, act: 'Connect', color: 'transparent', go: () => void quick(q) }, ...rows] : rows
   }
   const draw = (t: Tab, n: Tree, path: number[] = []): React.ReactNode => n.t === 'leaf'
-    ? items[n.id] && <Cell key={n.id} l={items[n.id]} s={list.find((s) => s.id === items[n.id].session)} prefs={prefs} on={t.id === cur && t.at === n.id} onFocus={() => setTabs((x) => (t.at === n.id ? x : x.map((y) => (y.id === t.id ? { ...y, at: n.id } : y))))} close={() => closeLeaf(n.id)} writers={writers.current} info={info} steps={steps} asks={asks} answered={(x) => setAsks((l) => l.filter((y) => y !== x))} started={(id) => setSteps((l) => l.filter((x) => x.cell !== id))} connected={(sid, c) => { if (c.saved) void reload(); if (c.tmux) keepWork(sid, () => c.tmux!.sessions.map(({ name, windows }) => ({ name, windows }))) }} working={(sid, name) => keepWork(sid, (l) => (l.some((x) => x.name === name) ? l : [...l, { name, windows: 1 }]))} editSession={(s) => go({ k: 'session', id: s.id })} assist={assistFor(n.id)} broadcast={(d, self) => broadcast(t.tree, d, self)} />
+    ? items[n.id] && <Cell key={n.id} l={items[n.id]} s={list.find((s) => s.id === items[n.id].session)} prefs={prefs} on={t.id === cur && t.at === n.id} onFocus={() => setTabs((x) => (t.at === n.id ? x : x.map((y) => (y.id === t.id ? { ...y, at: n.id } : y))))} close={() => closeLeaf(n.id)} writers={writers.current} info={info} steps={steps} asks={asks} answered={(x) => setAsks((l) => l.filter((y) => y !== x))} started={(id) => setSteps((l) => l.filter((x) => x.cell !== id))} connected={(sid, c) => { if (c.note) ui.notify(c.note); if (c.saved) void reload(); if (c.tmux) keepWork(sid, () => c.tmux!.sessions.map(({ name, windows }) => ({ name, windows }))) }} working={(sid, name) => keepWork(sid, (l) => (l.some((x) => x.name === name) ? l : [...l, { name, windows: 1 }]))} editSession={(s) => go({ k: 'session', id: s.id })} assist={assistFor(n.id)} broadcast={(d, self) => broadcast(t.tree, d, self)} />
     : <div key={path.join('.') || 'root'} className={`sp ${n.t}`}>{n.kids.map((k, i) => <div key={leaves(k)[0]} className="spKid" style={{ flexGrow: n.share[i] * 1000 }}>{draw(t, k, [...path, i])}{i + 1 < n.kids.length && <Divider dir={n.t} on={(d) => setTabs((x) => x.map((y) => (y.id === t.id ? { ...y, tree: resize(y.tree, path, i, d) } : y)))} />}</div>)}</div>
   const title = (p: Page) => ({ home: 'Home', files: 'Files', tunnels: 'Tunnels', many: 'Run on many', keys: 'Keys', spaces: 'Workspaces', logs: 'Logs', tools: 'Tools', import: 'Import', settings: 'Settings', sync: 'Sync' } as Record<string, string>)[p.k] ?? (p.k === 'session' ? (p.id ? raw.find((s) => s.id === p.id)?.name ?? 'Session' : 'New session') : p.k === 'group' ? p.name || 'New group' : p.k === 'edit' ? p.path.split('/').pop()! : '')
   const body = (p: Page, k: string): React.ReactNode => {
@@ -196,7 +199,7 @@ export function App() {
         {multi && tab && <p className="multi" role="status">Typing to {leaves(tab.tree).length} terminals: {leaves(tab.tree).map((i) => items[i]?.title).join(', ')}</p>}
         <div className="work" style={{ borderTopColor: focus ? lineOf(cur1) : 'var(--outline)' }}><div className="stage">{tabs.map((t) => <div key={t.id} className={t.id === cur ? 'page' : 'page hidden'}>{draw(t, t.tree)}</div>)}{cur === 'home' && <Home list={list} groups={groups} openIds={openIds} kept={kept} go={go} open={(s) => void openSession(s)} show={show} quick={(x) => void quick(x)} local={() => openLocal()} last={last.length} reopen={() => openTabs(last)} spaces={spaces} openSpace={(w) => void openSpace(w)} />}
           {pages.map((p) => { const k = pageKey(p); return <div key={k} className={k === cur ? 'sheetBox' : 'sheetBox hidden'}>{body(p, k)}</div> })}</div>
-          {drawer && tab && <SnippetDrawer list={snips} save={storeSnips} close={() => setDrawer(false)} recording={rec !== null} record={() => void record()} many={(x) => { manyWish.current = x; setWish((n) => n + 1); go({ k: 'many' }) }} type={(x) => { const w = focus && writers.current.get(focus.id); if (!w) return ui.notify('Open a terminal first.'); broadcast(tab.tree, x.replace(/\n/g, '\r'), w); focusTerm() }} replay={async (s) => { const w = focus && writers.current.get(focus.id); if (!w) return ui.notify('Open a terminal first.'); if (!focus.production || await ui.confirm('Replay on a production server?', focus.title, 'Replay', true)) { broadcast(tab.tree, s.text, w); focusTerm() } }} />}</div>
+          {drawer && tab && <SnippetDrawer list={snips} save={storeSnips} close={() => setDrawer(false)} recording={rec !== null} record={() => void record()} many={(x) => { manyWish.current = x; setWish((n) => n + 1); go({ k: 'many' }) }} type={async (x) => { const w = focus && writers.current.get(focus.id); if (!w) return ui.notify('Open a terminal first.'); if (/\n/.test(x) && (multi ? leaves(tab.tree) : [focus.id]).some((y) => prodOf(items[y])) && !(await ui.confirm('Run this on a production server?', `${focus.title}\n\n${x}`, 'Run', true))) return; broadcast(tab.tree, x.replace(/\n/g, '\r'), w); focusTerm() }} replay={async (s) => { const w = focus && writers.current.get(focus.id); if (!w) return ui.notify('Open a terminal first.'); const ids = multi ? leaves(tab.tree) : [focus.id]; if (!ids.some((x) => prodOf(items[x])) || await ui.confirm('Replay on a production server?', focus.title, 'Replay', true)) { broadcast(tab.tree, s.text, w); focusTerm() } }} />}</div>
         {cmdBar && <CommandBar targets={targets} onClose={() => setCmdBar(false)} />}
       </main>
       </div>
@@ -218,7 +221,9 @@ type Phase = { t: 'connecting' } | { t: 'choose'; conn: string; p: Probe } | { t
 function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast, info, assist, steps, asks, answered, started, connected, working, editSession }: { working(session: string, name: string): void; steps: StepAt[]; asks: Ask[]; answered(a: Ask): void; started(id: string): void; connected(session: string, c: Connected): void; editSession(s: Session): void; l: Leaf; s?: Session; prefs: Prefs; on: boolean; onFocus(): void; close(): void; writers: Map<string, (d: string) => void>; broadcast(d: string, self: (d: string) => void): void; info(id: string, p: Partial<Info> | null): void; assist: Assist }) {
   const [ph, setPh] = useState<Phase>({ t: 'connecting' }), [epoch, setEpoch] = useState(0)
   const tries = useRef(0), held = useRef(''), gone = useRef(false), tmux = useRef<string | null>(null), plain = useRef(false), early = useRef(''), good = useRef<ReturnType<typeof setTimeout>>(), id = useRef<string>()
+  const now = useRef(s); now.current = s
   const start = useCallback(async () => {
+    const s = now.current
     if (!l.session) return setPh({ t: 'shell', conn: '' })
     if (!s) return setPh({ t: 'ended', why: 'This session was deleted.' })
     if (s.kind === 'vnc' || s.kind === 'rdp') return setPh({ t: 'vnc' })
@@ -229,8 +234,8 @@ function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast, info, assis
       if (gone.current) return release(l.session, c.conn) // closed while connecting
       held.current = c.conn; connected(l.session, c)
       good.current = setTimeout(() => (tries.current = 0), 30000)
-      if (tries.current && s) void restartTunnels(s.id, s.tunnels).then((b) => b.length && ui.notify(`Tunnels not restored: ${b.join('; ')}`))
-      else if (s) for (const t of s.tunnels) if (t.autoStart) void startTunnel(s.id, t).catch((e) => ui.notify(String(e)))
+      if (s && [...running.values()].some((x) => x.session === s.id && x.conn !== c.conn)) void restartTunnels(s.id, s.tunnels).then((b) => b.length && ui.notify(`Tunnels not restored: ${b.join('; ')}`))
+      if (s) for (const t of s.tunnels) if (t.autoStart && !running.has(t.id)) void startTunnel(s.id, t).catch((e) => ui.notify(String(e)))
       if (tmux.current) return setPh({ t: 'tmux', conn: c.conn, name: tmux.current })
       if (plain.current) return setPh({ t: 'shell', conn: c.conn })
       if (c.tmux?.native && s?.tmux === 'always') { tmux.current = s.tmuxSession || 'linehouse'; return setPh({ t: 'tmux', conn: c.conn, name: tmux.current }) }
@@ -260,7 +265,7 @@ function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast, info, assis
   useEffect(() => { if (ph.t === 'shell') writers.set(l.id, self) }, [ph.t, epoch])
   if (ph.t === 'shell' || ph.t === 'tmux') old.current = { ph, epoch, src }
   else if (ph.t === 'choose' || ph.t === 'vnc') old.current = null
-  if (ph.t === 'vnc' && s?.kind === 'rdp') return <RdpView session={l.session!} viewOnly={s.viewOnly} label={l.title} on={on} onFocus={onFocus} onExit={(w) => setPh({ t: 'ended', why: w })} />
+  if (ph.t === 'vnc' && s?.kind === 'rdp') return <RdpView production={s.production} session={l.session!} viewOnly={s.viewOnly} label={l.title} on={on} onFocus={onFocus} onExit={(w) => setPh({ t: 'ended', why: w })} />
   if (ph.t === 'vnc') return <VncView session={l.session!} viewOnly={s?.viewOnly ?? false} label={l.title} on={on} onFocus={onFocus} onExit={(w) => setPh({ t: 'ended', why: w })} />
   const v = old.current, ask = asks.find((x) => x.cell === l.id), lost = !!v && ph.t !== 'shell' && ph.t !== 'tmux', name = s?.name ?? l.title, prod = s?.production ?? l.production
   const again = () => { tries.current = 0; setEpoch((x) => x + 1); if (held.current && l.session) { release(l.session, held.current); held.current = '' } void start() }
