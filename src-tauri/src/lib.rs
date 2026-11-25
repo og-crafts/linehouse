@@ -82,7 +82,7 @@ fn put_secret(a: &App, id: &str, passphrase: bool, value: Option<Zeroizing<Strin
     match value { Some(v) => *slot = Some(a.vault.put(slot.clone(), &v).map_err(s)?), None => if let Some(v) = slot.take() { a.vault.remove(&v).map_err(s)?; } }
     a.store.save(x).map_err(s)
 }
-fn doc_ok(n: &str) -> R<()> { if ["prefs", "snippets", "workspaces", "last", "history"].contains(&n) { Ok(()) } else { Err("Unknown document.".into()) } }
+fn doc_ok(n: &str) -> R<()> { if ["prefs", "snippets", "workspaces", "last", "history", "kept"].contains(&n) { Ok(()) } else { Err("Unknown document.".into()) } }
 #[tauri::command] fn doc_get(a: State<App>, name: String) -> R<Option<serde_json::Value>> { doc_ok(&name)?; a.store.doc(&name).map_err(s) }
 #[tauri::command] fn doc_set(a: State<App>, name: String, value: serde_json::Value) -> R<()> { doc_ok(&name)?; a.store.set_doc(&name, &value).map_err(s) }
 #[tauri::command] fn vault_state(a: State<App>) -> vault::State { a.vault.state() }

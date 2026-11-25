@@ -26,9 +26,12 @@ interface Leaf { id: string; session: string | null; shell: string; title: strin
 /** What a terminal told about itself: its connection, its id when it is a plain shell, and the folder it is in. */
 interface Info { conn: string; term: string | null; cwd: string }
 interface Tab { id: string; tree: Tree; at: string }
+type Kept = { name: string; windows: number }[]
+/** What ran on the servers when they were last connected; only a hint. */
+const readKept = (v: unknown): Record<string, Kept> => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).map(([k, l]) => [k, Array.isArray(l) ? l.filter((x) => x && typeof x.name === 'string' && typeof x.windows === 'number') : []]))
 const nid = () => crypto.randomUUID()
 export function App() {
-  const [raw, setRaw] = useState<Session[]>([]), [groups, setGroups] = useState<Groups>({}), [bad, setBad] = useState<string[]>([]), [pages, setPages] = useState<Page[]>([]), [docs, setDocs] = useState<Record<string, { doc: Doc; session: string }>>({}), dirtyDocs = useRef(new Set<string>()), [steps, setSteps] = useState<StepAt[]>([]), [paste, setPaste] = useState<{ p: PasteAsk; done(t: string | null): void } | null>(null), [spaces, setSpaces] = useState<Workspace[]>([]), [report, setReport] = useState<Report | null>(null), [kept, setKept] = useState<Record<string, { name: string; windows: number }[]>>({}), [wish, setWish] = useState(0), [, redraw] = useState(0), [tabs, setTabs] = useState<Tab[]>([]), [cur, setCur] = useState('home'), [items, setItems] = useState<Record<string, Leaf>>({}), [prefs, setPrefs] = useState<Prefs>(PREFS), [boxes, setBoxes] = useState<Box[]>([]), [asks, setAsks] = useState<Ask[]>([]), [note, setNote] = useState(''), [about, setAbout] = useState(false), [drawer, setDrawer] = useState(false), [multi, setMulti] = useState(false), [view, setView] = useState<'' | 'files' | 'hosts'>(''), [infos, setInfos] = useState<Record<string, Info>>({}), [shells, setShells] = useState<[string, string][]>([]), [snips, setSnips] = useState<Snip[]>([])
+  const [raw, setRaw] = useState<Session[]>([]), [groups, setGroups] = useState<Groups>({}), [bad, setBad] = useState<string[]>([]), [pages, setPages] = useState<Page[]>([]), [docs, setDocs] = useState<Record<string, { doc: Doc; session: string }>>({}), dirtyDocs = useRef(new Set<string>()), [steps, setSteps] = useState<StepAt[]>([]), [paste, setPaste] = useState<{ p: PasteAsk; done(t: string | null): void } | null>(null), [spaces, setSpaces] = useState<Workspace[]>([]), [report, setReport] = useState<Report | null>(null), [kept, setKept] = useState<Record<string, Kept>>({}), [wish, setWish] = useState(0), [, redraw] = useState(0), [tabs, setTabs] = useState<Tab[]>([]), [cur, setCur] = useState('home'), [items, setItems] = useState<Record<string, Leaf>>({}), [prefs, setPrefs] = useState<Prefs>(PREFS), [boxes, setBoxes] = useState<Box[]>([]), [asks, setAsks] = useState<Ask[]>([]), [note, setNote] = useState(''), [about, setAbout] = useState(false), [drawer, setDrawer] = useState(false), [multi, setMulti] = useState(false), [view, setView] = useState<'' | 'files' | 'hosts'>(''), [infos, setInfos] = useState<Record<string, Info>>({}), [shells, setShells] = useState<[string, string][]>([]), [snips, setSnips] = useState<Snip[]>([])
   const [cmdBar, setCmdBar] = useState(false), [rec, setRec] = useState<string | null>(null), [last, setLast] = useState<SavedTab[]>([])
   const list = useMemo(() => raw.map((s) => effective(s, groups)), [raw, groups])
   const recRef = useRef<string | null>(null); recRef.current = rec
@@ -56,6 +59,7 @@ export function App() {
       }
     })(); void call<[string, string][]>('local_shells').then(setShells).catch(() => {}); void call<Snip[] | null>('doc_get', { name: 'snippets' }).then((v) => setSnips(Array.isArray(v) ? v : [])).catch(() => {})
     const tick = () => redraw((n) => n + 1); watchers.add(tick)
+    void call<unknown>('doc_get', { name: 'kept' }).then((v) => setKept((k) => ({ ...readKept(v), ...k })), () => {})
     void call<unknown>('doc_get', { name: 'workspaces' }).then((v) => setSpaces(readWorkspaces(v)), () => {})
     return () => { watchers.delete(tick); for (const o of [off, off2, off3, off4]) void o.then((f) => f()) }
   }, [])
@@ -67,6 +71,7 @@ export function App() {
   const openDoc = (session: string, doc: Doc) => { const p: Page = { k: 'edit', session, path: doc.path }, k = pageKey(p); if (docs[k]) return go(p); setDocs((d) => ({ ...d, [k]: { doc, session } })); go(p) }
   const storeSpaces = (l: Workspace[]) => { setSpaces(l); void call('doc_set', { name: 'workspaces', value: l }).catch((e) => ui.notify(String(e))) }
   const openSpace = async (w: Workspace) => { openTabs(w.tabs); const bads: string[] = []; for (const s of listRef.current) for (const t of s.tunnels) if (w.tunnels.includes(t.id)) { if ((s.passwordId || s.passphraseId) && !(await ready())) continue; await startTunnel(s.id, t).catch((e) => bads.push(`${s.name}: ${e}`)) } if (bads.length) ui.notify(`Tunnels not started: ${bads.join('; ')}`) }
+  const keepWork = (sid: string, f: (l: Kept) => Kept) => setKept((k) => { const n = { ...k, [sid]: f(k[sid] ?? []) }; void call('doc_set', { name: 'kept', value: n }).catch(() => {}); return n })
   const storeSnips = (l: Snip[]) => { setSnips(l); void call('doc_set', { name: 'snippets', value: l }).catch((e) => ui.notify(String(e))) }
   const save = (p: Prefs) => { setPrefs(p); void call('doc_set', { name: 'prefs', value: p }).catch((e) => ui.notify(String(e))) }
   const add = (l: Leaf) => { const t: Tab = { id: nid(), tree: leaf(l.id), at: l.id }; setItems((i) => ({ ...i, [l.id]: l })); setTabs((x) => [...x, t]); setCur(t.id) }
@@ -113,7 +118,13 @@ export function App() {
     setItems((i) => { const { [id]: _, ...r } = i; return r }); writers.current.delete(id); assists.current.delete(id)
   }, [])
   // Right after the change is shown: a later run could undo a newer choice of tab.
-  useLayoutEffect(() => { if (cur !== 'home' && !tabs.some((t) => t.id === cur) && !pages.some((p) => pageKey(p) === cur)) setCur(tabs.length ? tabs[tabs.length - 1].id : pages.length ? pageKey(pages[pages.length - 1]) : 'home') }, [tabs, pages, cur])
+  // A closed tab goes back to where the person was before.
+  const been = useRef<string[]>([])
+  useLayoutEffect(() => {
+    const there = (k: string) => k === 'home' || tabs.some((x) => x.id === k) || pages.some((p) => pageKey(p) === k)
+    if (there(cur)) been.current = [...been.current.filter((k) => k !== cur), cur].slice(-50)
+    else setCur([...been.current].reverse().find(there) ?? 'home')
+  }, [tabs, pages, cur])
   /** Typing goes to this terminal, or to every terminal in the tab when "type to all" is on. */
   const broadcast = useCallback((tree: Tree, d: string, self: (d: string) => void) => { if (recRef.current !== null) setRec((r) => (r === null ? r : (r + d).slice(0, 20000))); if (!multiRef.current) return self(d); for (const id of leaves(tree)) writers.current.get(id)?.(d) }, [])
   const toggleMulti = async () => {
@@ -142,13 +153,13 @@ export function App() {
     return t && !same ? [{ key: 'new', name: `Connect to ${t.user}@${t.host}`, sub: t.port === 22 ? 'As a new host' : `Port ${t.port}, as a new host`, act: 'Connect', color: 'transparent', go: () => void quick(q) }, ...rows] : rows
   }
   const draw = (t: Tab, n: Tree, path: number[] = []): React.ReactNode => n.t === 'leaf'
-    ? items[n.id] && <Cell key={n.id} l={items[n.id]} s={list.find((s) => s.id === items[n.id].session)} prefs={prefs} on={t.id === cur && t.at === n.id} onFocus={() => setTabs((x) => (t.at === n.id ? x : x.map((y) => (y.id === t.id ? { ...y, at: n.id } : y))))} close={() => closeLeaf(n.id)} writers={writers.current} info={info} steps={steps} asks={asks} answered={(x) => setAsks((l) => l.filter((y) => y !== x))} started={(id) => setSteps((l) => l.filter((x) => x.cell !== id))} connected={(sid, c) => { if (c.saved) void reload(); if (c.tmux) setKept((k) => ({ ...k, [sid]: c.tmux!.sessions })) }} editSession={(s) => go({ k: 'session', id: s.id })} assist={assistFor(n.id)} broadcast={(d, self) => broadcast(t.tree, d, self)} />
+    ? items[n.id] && <Cell key={n.id} l={items[n.id]} s={list.find((s) => s.id === items[n.id].session)} prefs={prefs} on={t.id === cur && t.at === n.id} onFocus={() => setTabs((x) => (t.at === n.id ? x : x.map((y) => (y.id === t.id ? { ...y, at: n.id } : y))))} close={() => closeLeaf(n.id)} writers={writers.current} info={info} steps={steps} asks={asks} answered={(x) => setAsks((l) => l.filter((y) => y !== x))} started={(id) => setSteps((l) => l.filter((x) => x.cell !== id))} connected={(sid, c) => { if (c.saved) void reload(); if (c.tmux) keepWork(sid, () => c.tmux!.sessions.map(({ name, windows }) => ({ name, windows }))) }} working={(sid, name) => keepWork(sid, (l) => (l.some((x) => x.name === name) ? l : [...l, { name, windows: 1 }]))} editSession={(s) => go({ k: 'session', id: s.id })} assist={assistFor(n.id)} broadcast={(d, self) => broadcast(t.tree, d, self)} />
     : <div key={path.join('.') || 'root'} className={`sp ${n.t}`}>{n.kids.map((k, i) => <div key={leaves(k)[0]} className="spKid" style={{ flexGrow: n.share[i] * 1000 }}>{draw(t, k, [...path, i])}{i + 1 < n.kids.length && <Divider dir={n.t} on={(d) => setTabs((x) => x.map((y) => (y.id === t.id ? { ...y, tree: resize(y.tree, path, i, d) } : y)))} />}</div>)}</div>
   const title = (p: Page) => ({ home: 'Home', files: 'Files', tunnels: 'Tunnels', many: 'Run on many', keys: 'Keys', spaces: 'Workspaces', logs: 'Logs', tools: 'Tools', import: 'Import', settings: 'Settings', sync: 'Sync' } as Record<string, string>)[p.k] ?? (p.k === 'session' ? (p.id ? raw.find((s) => s.id === p.id)?.name ?? 'Session' : 'New session') : p.k === 'group' ? p.name || 'New group' : p.k === 'edit' ? p.path.split('/').pop()! : '')
   const body = (p: Page, k: string): React.ReactNode => {
     switch (p.k) {
       case 'session': { const s = p.id ? raw.find((x) => x.id === p.id) ?? null : null; return p.id && !s ? <p className="muted pad">This session was deleted.</p> : <SessionPage key={p.id || JSON.stringify(p.preset ?? {})} start={s} preset={p.preset} raw={raw} groups={groups} close={() => void closePage(k)} done={async (x, connect) => { void closePage(k); await reload(); const e = listRef.current.find((y) => y.id === x.id); if (connect && e) { if (p.id) show(e); else void openSession(e) } else setCur('home') }} /> }
-      case 'group': return <GroupPage key={p.name} name={p.name} raw={raw} groups={groups} go={go} reload={() => void reload()} done={async (now) => { await reload(); if (!now) return void closePage(k); const n = pageKey({ k: 'group', name: now }); ui.notify('Saved.'); if (n === k) return; setPages((l) => l.map((x) => (pageKey(x) === k ? { k: 'group', name: now } : x))); setCur(n) }} />
+      case 'group': return <GroupPage key={p.name} name={p.name} raw={raw} groups={groups} go={go} reload={() => void reload()} done={async (now) => { await reload(); if (!now) { void closePage(k); return setCur('home') } const n = pageKey({ k: 'group', name: now }); ui.notify('Saved.'); if (n === k) return; setPages((l) => l.map((x) => (pageKey(x) === k ? { k: 'group', name: now } : x))); setCur(n) }} />
       case 'files': return <TwoFiles list={list} start={lastSsh.current} />
       case 'tunnels': return <TunnelsPage list={list} raw={raw} at={lastSsh.current} reload={() => void reload()} />
       case 'many': return <RunMany list={list} wish={wish} />
@@ -204,7 +215,7 @@ function Divider({ dir, on }: { dir: 'row' | 'col'; on(d: number): void }) {
 }
 type Phase = { t: 'connecting' } | { t: 'choose'; conn: string; p: Probe } | { t: 'shell'; conn: string } | { t: 'vnc' } | { t: 'tmux'; conn: string; name: string } | { t: 'ended'; why: string; wait?: number }
 /** One terminal: connects, asks about tmux, reconnects. */
-function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast, info, assist, steps, asks, answered, started, connected, editSession }: { steps: StepAt[]; asks: Ask[]; answered(a: Ask): void; started(id: string): void; connected(session: string, c: Connected): void; editSession(s: Session): void; l: Leaf; s?: Session; prefs: Prefs; on: boolean; onFocus(): void; close(): void; writers: Map<string, (d: string) => void>; broadcast(d: string, self: (d: string) => void): void; info(id: string, p: Partial<Info> | null): void; assist: Assist }) {
+function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast, info, assist, steps, asks, answered, started, connected, working, editSession }: { working(session: string, name: string): void; steps: StepAt[]; asks: Ask[]; answered(a: Ask): void; started(id: string): void; connected(session: string, c: Connected): void; editSession(s: Session): void; l: Leaf; s?: Session; prefs: Prefs; on: boolean; onFocus(): void; close(): void; writers: Map<string, (d: string) => void>; broadcast(d: string, self: (d: string) => void): void; info(id: string, p: Partial<Info> | null): void; assist: Assist }) {
   const [ph, setPh] = useState<Phase>({ t: 'connecting' }), [epoch, setEpoch] = useState(0)
   const tries = useRef(0), held = useRef(''), gone = useRef(false), tmux = useRef<string | null>(null), plain = useRef(false), early = useRef(''), good = useRef<ReturnType<typeof setTimeout>>(), id = useRef<string>()
   const start = useCallback(async () => {
@@ -233,6 +244,7 @@ function Cell({ l, s, prefs, on, onFocus, close, writers, broadcast, info, assis
   const live = s?.kind === 'ssh' && (ph.t === 'shell' || ph.t === 'tmux') ? conn : '', isLive = useRef(''); isLive.current = live
   useEffect(() => { if (ph.t !== 'shell') { id.current = undefined; early.current = '' } info(l.id, { conn: live, term: null, cwd: '' }) }, [live, ph.t, epoch])
   useEffect(() => () => info(l.id, null), [])
+  useEffect(() => { if (ph.t === 'tmux' && l.session) working(l.session, ph.name) }, [ph.t === 'tmux' && ph.name])
   const at = useRef({ ph, conn, epoch }); at.current = { ph, conn, epoch }
   // The terminal as it was when the connection dropped: it stays in sight until there is a new one.
   const old = useRef<{ ph: Phase & { conn: string }; epoch: number; src: Source } | null>(null)
