@@ -19,7 +19,7 @@ export function useUpdates(enabled: boolean, setEnabled: (on: boolean) => void, 
   const savedRef = useRef(saved)
   const [found, setFound] = useState<UpdateInfo | null>(null)
   const [busy, setBusyState] = useState(false)
-  const busyRef = useRef(false), checking = useRef(false), started = useRef(Date.now()), last = useRef<number>()
+  const busyRef = useRef(false), checking = useRef(false), started = useRef(Date.now()), last = useRef<number | undefined>(undefined)
   const on = useRef(enabled); on.current = enabled
   const setBusy = (b: boolean) => { busyRef.current = b; setBusyState(b) }
   const save = useCallback((patch: Partial<UpdateState>) => { savedRef.current = { ...savedRef.current, ...patch }; setSaved(savedRef.current); device.set('updateState', savedRef.current) }, [])

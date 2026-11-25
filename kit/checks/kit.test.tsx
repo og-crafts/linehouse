@@ -1,7 +1,7 @@
 /** The kit's own behaviour, run inside every app so a dependency bump that breaks it is seen there. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { AboutDialog, applyTheme, checkDue, DAY, savedTheme, setApp, Shell, SplitPane, useContextMenu, useDialogs, useUpdates, type ConfirmOptions } from '../ui'
+import { AboutDialog, app, applyTheme, checkDue, DAY, savedTheme, setApp, Shell, SplitPane, useContextMenu, useDialogs, useUpdates, type ConfirmOptions } from '../ui'
 
 beforeEach(() => { localStorage.clear(); setApp({ name: 'Test', slug: 'test', version: '1.0.0', tagline: 't', site: 'https://x.test', repo: 'o/r', channel: 'dev', releases: [{ version: '1.0.0', date: '2026-01-01', title: 'First', changes: ['**Bold** `code`'] }] }) })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ })
@@ -49,6 +49,10 @@ it('a right-click menu works from the keyboard and closes on Escape', () => {
   render(<Host />); fireEvent.contextMenu(screen.getByText('here'))
   expect(document.activeElement?.textContent).toBe('One'); fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' }); expect(document.activeElement?.textContent).toBe('Two')
   fireEvent.keyDown(document, { key: 'Escape' }); expect(screen.queryByRole('menu')).toBeNull(); expect(run).not.toHaveBeenCalled()
+})
+it('About shows addresses as text when the page can’t open a browser', () => {
+  setApp({ ...app(), links: false }); render(<AboutDialog onClose={() => {}} notify={() => {}} />)
+  expect(screen.getByText('https://x.test').tagName).toBe('SPAN'); expect(screen.queryByRole('button', { name: 'Website', hidden: true })).toBeNull()
 })
 it('About shows the version and the changes', () => {
   render(<AboutDialog onClose={() => {}} notify={() => {}} />); expect(screen.getByText(/Test 1.0.0 \(development build\)/)).toBeTruthy(); expect(screen.getByText('Bold').tagName).toBe('B')

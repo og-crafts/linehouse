@@ -21,7 +21,7 @@ export function AboutDialog({ onClose, notify }: { onClose: () => void; notify: 
         <div className="k-grow"><h2 id="k-about">{a.name}</h2><p className="k-muted k-small">{versionLine()}</p></div>
         <button type="button" className="k-btn small ghost" onClick={() => void copy()}>Copy version</button></div>
       <p className="k-muted">{a.tagline}</p>
-      <p className="k-row">{links.map(([l, u]) => <button key={u} type="button" className="k-link" onClick={() => void openExternal(u)}>{l}</button>)}</p>
+      <p className="k-row">{links.map(([l, u]) => a.links === false ? <span key={u} className="k-muted">{u}</span> : <button key={u} type="button" className="k-link" onClick={() => void openExternal(u)}>{l}</button>)}</p>
       <h3>What’s new</h3>
       <div className="k-releases" tabIndex={0} aria-label="Changes in each release">
         {a.releases.map((r, i) => <details key={r.version} open={i === 0}>

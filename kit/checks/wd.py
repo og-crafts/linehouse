@@ -1,4 +1,4 @@
-"""A tiny WebDriver client for the built app (WebKitGTK). Runs inside the ogc-desktop-ui container (Linehouse was the first to use it)."""
+"""A tiny WebDriver client for the built app (WebKitGTK). Runs inside the ogc-desktop-ui container."""
 import base64, json, os, subprocess, time, urllib.request, urllib.error
 K = "element-6066-11e4-a52e-4f735466cecf"
 class App:

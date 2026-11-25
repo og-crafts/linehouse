@@ -2,6 +2,8 @@
 export interface Release { version: string; date: string; title: string; changes: string[] }
 export interface AppInfo {
   name: string; slug: string; version: string; tagline: string; site: string; repo: string
+  /** False when the page can't open a browser (no native commands): addresses are shown as text. */
+  links?: boolean
   releases: Release[]; channel: 'release' | 'snapshot' | 'dev'
 }
 let info: AppInfo | null = null
