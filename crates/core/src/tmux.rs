@@ -62,7 +62,7 @@ pub fn version(s: &str) -> Option<(u32, u32)> {
     Some((a.parse().ok()?, b.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()?))
 }
 #[derive(Debug, Clone, PartialEq)]
-pub enum Line { Begin(Vec<u8>, bool), Output(u32, Vec<u8>), Pause(u32), Layout, Sessions, Exit(String), Other }
+pub enum Line { Begin(Vec<u8>, bool), Output(u32, Vec<u8>), Pause(u32), Layout, Sessions, Path(u32, String), Exit(String), Other }
 pub fn parse(l: &[u8]) -> Line {
     let pane = |b: &[u8]| std::str::from_utf8(b).ok()?.strip_prefix('%')?.parse::<u32>().ok();
     if let Some(x) = l.strip_prefix(b"%begin ") { return Line::Begin(x.to_vec(), x.ends_with(b" 1")) }
@@ -75,6 +75,9 @@ pub fn parse(l: &[u8]) -> Line {
     if let Some(x) = l.strip_prefix(b"%pause ") { if let Some(p) = pane(x) { return Line::Pause(p) } }
     if l.starts_with(b"%exit") { return Line::Exit(String::from_utf8_lossy(&l[5..]).trim().into()) }
     for k in [&b"%layout-change"[..], b"%window-", b"%unlinked-window", b"%session-window-changed", b"%session-changed"] { if l.starts_with(k) { return Line::Layout } }
+    if let Some(x) = l.strip_prefix(b"%subscription-changed linehouse_cwd ") {
+        if let Some(j) = x.windows(3).position(|w| w == b" : ") { if let Some(p) = x[..j].rsplit(|c| *c == b' ').next().and_then(pane) { return Line::Path(p, String::from_utf8_lossy(&x[j + 3..]).into()) } }
+    }
     if l.starts_with(b"%sessions-changed") || l.starts_with(b"%session-renamed") { return Line::Sessions }
     Line::Other
 }
@@ -83,7 +86,7 @@ pub fn parse(l: &[u8]) -> Line {
 pub struct Window { pub id: u32, pub name: String, pub active: bool, pub zoomed: bool, pub active_pane: u32, pub layout: Node }
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "t", rename_all = "camelCase")]
-pub enum Event { Windows { session: String, windows: Vec<Window> }, Exit { why: String, lost: bool } }
+pub enum Event { Windows { session: String, windows: Vec<Window> }, Path { pane: u32, path: String }, Exit { why: String, lost: bool } }
 pub type EventSink = Arc<dyn Fn(Event) + Send + Sync>;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -107,7 +110,7 @@ pub enum Action { Split { pane: u32, down: bool }, NewWindow, KillPane { pane: u
 enum Op { Act(Action, oneshot::Sender<Result<()>>), Open(u32, Sink, oneshot::Sender<Term>), Pane(u32, Cmd), Paste(u32, String), Size(u16, u16) }
 #[derive(Clone)]
 pub struct Tmux { tx: mpsc::Sender<Op> }
-enum Want { Ignore, Act(oneshot::Sender<Result<()>>), Windows, State(u32), Capture(u32), Stale, Me }
+enum Want { Ignore, Act(oneshot::Sender<Result<()>>), Windows, Path(u32), State(u32), Capture(u32), Stale, Me }
 struct Pane { out: Out, sync: Link, state: Vec<String> }
 #[derive(PartialEq)]
 enum Link { Live, Waiting, Dirty }
@@ -161,6 +164,9 @@ impl Actor {
         self.send(&format!("show-options -sqv @linehouse_{tag}"), Want::Stale).await?;
         self.send("display-message -p '#{client_name} #{client_pid}'", Want::Me).await?;
         self.send("refresh-client -f pause-after=10", Want::Ignore).await?;
+        // Told when a pane changes folder. Anything but plain ASCII arrives as ?, so a line break in a folder name cannot
+        // become a line of its own; such names are then asked for, and the answer comes inside a block.
+        self.send("refresh-client -B 'linehouse_cwd:%*:#{s|[^ -~]|?|:pane_current_path}'", Want::Ignore).await?;
         self.resize().await?;
         self.refresh = true;
         let mut tick = tokio::time::interval(Duration::from_millis(40));
@@ -220,6 +226,8 @@ impl Actor {
             Line::Begin(id, own) => self.block = Some((id, own, vec![])),
             Line::Output(p, b) => if let Some(x) = self.panes.get_mut(&p) { if x.sync == Link::Live && !x.out.try_data(&Bytes::from(b)) { x.sync = Link::Dirty; } },
             Line::Pause(p) => match self.panes.get_mut(&p) { Some(x) => x.sync = Link::Dirty, None => self.send(&format!("refresh-client -A '%{p}:continue'"), Want::Ignore).await? },
+            Line::Path(pane, path) if path.contains('?') => self.send(&format!("display-message -p -t %{pane} '#{{pane_current_path}}'"), Want::Path(pane)).await?,
+            Line::Path(pane, path) => if path.starts_with('/') { (self.ev)(Event::Path { pane, path }) },
             Line::Layout | Line::Sessions => self.refresh = true,
             Line::Exit(w) => self.bye = Some((if w.is_empty() { "Detached. The session keeps running on the server.".into() } else { w }, false)),
             Line::Other => {}
@@ -231,6 +239,8 @@ impl Actor {
         let text = || String::from_utf8_lossy(&lines.join(&b'\n')).to_string();
         match w {
             Want::Ignore => {}
+            // A name of several lines is left out.
+            Want::Path(pane) => if let [l] = &lines[..] { let path = String::from_utf8_lossy(l).to_string(); if ok && path.starts_with('/') && !path.chars().any(char::is_control) { (self.ev)(Event::Path { pane, path }) } },
             Want::Act(t) => { let _ = t.send(if ok { Ok(()) } else { err(text()) }); }
             Want::Stale => {
                 // Only a control client with the same name and process id as the one we recorded.

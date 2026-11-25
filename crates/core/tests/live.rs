@@ -158,6 +158,38 @@ async fn attach(c: &Arc<Conn>, name: &str) -> (Tmux, Evs) {
 fn wins(e: &Evs) -> Vec<tmux::Window> { e.lock().unwrap().iter().rev().find_map(|x| if let tmux::Event::Windows { windows, .. } = x { Some(windows.clone()) } else { None }).unwrap_or_default() }
 fn ids(n: &Node) -> Vec<u32> { match n { Node::Pane { id, .. } => vec![*id], Node::Row { kids, .. } | Node::Col { kids, .. } => kids.iter().flat_map(ids).collect() } }
 #[tokio::test(flavor = "multi_thread")]
+async fn stats_and_folders() {
+    if !lab() { return }
+    let (_d, c) = conn().await;
+    let st = c.stats(None).await.unwrap().unwrap();
+    assert!(st.cpu_all > 0 && st.mem_all > st.mem_used && st.disk_all > 0 && st.uptime > 0 && st.cwd.is_none(), "{st:?}");
+    // two plain shells on one connection: each has its own folder, and nothing was typed for it
+    c.run("mkdir -p '/tmp/fo l/é' /tmp/two").await.unwrap();
+    let seen: Arc<Mutex<Vec<u8>>> = Default::default(); let sk = seen.clone();
+    let (a, pa) = c.shell_pid(80, 24, Arc::new(move |e| if let term::Event::Data(b) = e { sk.lock().unwrap().extend(&b) })).await.unwrap();
+    let (b, pb) = c.shell_pid(80, 24, Arc::new(|_| {})).await.unwrap();
+    until(10, "pids", || pa.get().is_some() && pb.get().is_some()).await;
+    assert!(!String::from_utf8_lossy(&seen.lock().unwrap()).contains("proc"));
+    a.write("cd '/tmp/fo l/é'\n").await; b.write("cd /tmp/two\n").await; tokio::time::sleep(Duration::from_millis(600)).await;
+    let cwd = |p: ssh::Pid| { let c = c.clone(); async move { c.stats(p.get().copied()).await.unwrap().unwrap().cwd } };
+    assert_eq!((cwd(pa.clone()).await.as_deref(), cwd(pb.clone()).await.as_deref()), (Some("/tmp/fo l/é"), Some("/tmp/two")));
+    // a gone folder and a folder with a line break are not followed
+    b.write("rmdir /tmp/two\n").await; tokio::time::sleep(Duration::from_millis(400)).await; assert_eq!(cwd(pb.clone()).await, None);
+    b.write("mkdir -p $'/tmp/x\\n%exit'; cd $'/tmp/x\\n%exit'\n").await; tokio::time::sleep(Duration::from_millis(400)).await; assert_eq!(cwd(pb).await, None);
+    a.close().await; b.close().await;
+    let f = Files::open(&c).await.unwrap(); let n = format!("/tmp/new-{}", std::process::id());
+    f.create(&n).await.unwrap(); assert!(f.create(&n).await.is_err(), "must not replace");
+    // tmux tells by itself
+    c.run("tmux kill-server").await.unwrap(); tokio::time::sleep(Duration::from_millis(500)).await;
+    let (t, e) = attach(&c, "fol").await; until(10, "windows", || wins(&e).len() == 1).await;
+    let id = ids(&wins(&e)[0].layout)[0]; let p = pane(&t, id).await;
+    let at = |w: &str| e.lock().unwrap().iter().rev().find_map(|x| if let tmux::Event::Path { pane, path } = x { Some(*pane == id && path == w) } else { None }).unwrap_or(false);
+    p.t.write("cd '/tmp/fo l/é'\n").await; until(10, "tmux folder", || at("/tmp/fo l/é")).await;
+    p.t.write("cd $'/tmp/x\\n%exit'\n").await; tokio::time::sleep(Duration::from_millis(2500)).await; assert!(at("/tmp/fo l/é"), "a name with a line break is not followed");
+    p.t.write("cd /usr; echo still$((1+1))here\n").await; until(10, "still attached", || at("/usr") && p.has("still2here")).await;
+    c.run("tmux kill-server").await.unwrap();
+}
+#[tokio::test(flavor = "multi_thread")]
 async fn tmux_native() {
     if !lab() { return }
     let (_d, c) = conn().await; c.run("tmux kill-server").await.unwrap(); tokio::time::sleep(Duration::from_millis(500)).await;

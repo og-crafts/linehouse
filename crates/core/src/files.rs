@@ -128,6 +128,8 @@ impl Files {
         let _ = self.s.remove_file(&tmp).await;
         self.stamp(p).await
     }
+    /// A new empty file; never touches one that is already there.
+    pub async fn create(&self, p: &str) -> Result<()> { self.put(p, b"").await }
     async fn put(&self, p: &str, b: &[u8]) -> Result<()> {
         let mut f = self.s.open_with_flags(p, OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE).await?;
         f.write_all(b).await?; f.shutdown().await?; Ok(())

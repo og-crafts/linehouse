@@ -12,7 +12,7 @@ type R<T> = Result<T, String>;
 fn s<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 enum Answer { Host(oneshot::Sender<bool>), Secret(oneshot::Sender<Option<Zeroizing<String>>>) }
 struct Live { win: String, conn: Arc<Conn>, files: tokio::sync::OnceCell<Files> }
-struct App { dir: PathBuf, store: Store, vault: Arc<Vault>, conns: Mutex<HashMap<String, Arc<Live>>>, terms: Mutex<HashMap<String, (String, Term)>>, tmuxes: Mutex<HashMap<String, (Tmux, Arc<Conn>)>>, servers: Mutex<HashMap<String, servers::Server>>, tunnels: Mutex<HashMap<String, (String, Tunnel)>>, syncing: Mutex<()>, launch: Mutex<Option<String>>, asks: Arc<Mutex<HashMap<String, Answer>>>, stops: Mutex<HashMap<String, Arc<AtomicBool>>>, tag: String }
+struct App { dir: PathBuf, store: Store, vault: Arc<Vault>, conns: Mutex<HashMap<String, Arc<Live>>>, terms: Mutex<HashMap<String, (String, Term)>>, pids: Mutex<HashMap<String, ssh::Pid>>, tmuxes: Mutex<HashMap<String, (Tmux, Arc<Conn>)>>, servers: Mutex<HashMap<String, servers::Server>>, tunnels: Mutex<HashMap<String, (String, Tunnel)>>, syncing: Mutex<()>, launch: Mutex<Option<String>>, asks: Arc<Mutex<HashMap<String, Answer>>>, stops: Mutex<HashMap<String, Arc<AtomicBool>>>, tag: String }
 struct Asker { app: AppHandle, win: String, asks: Arc<Mutex<HashMap<String, Answer>>> }
 #[async_trait::async_trait]
 impl Ask for Asker {
@@ -200,7 +200,7 @@ fn sync_dir(a: &App) -> R<Option<PathBuf>> { Ok(a.store.doc("sync").map_err(s)?.
 fn wanted(args: &[String]) -> Option<String> { args.iter().skip(1).find(|x| !x.starts_with('-')).map(|x| x.chars().filter(|c| !c.is_control()).take(300).collect()) }
 async fn close_window(app: AppHandle, label: String) {
     let a = app.state::<App>();
-    let t: Vec<Term> = { let mut m = a.terms.lock().unwrap(); let k: Vec<_> = m.iter().filter(|(_, v)| v.0 == label).map(|(k, _)| k.clone()).collect(); k.iter().filter_map(|k| m.remove(k)).map(|x| x.1).collect() };
+    let t: Vec<Term> = { let mut m = a.terms.lock().unwrap(); let k: Vec<_> = m.iter().filter(|(_, v)| v.0 == label).map(|(k, _)| k.clone()).collect(); { let mut p = a.pids.lock().unwrap(); for x in &k { p.remove(x); } } k.iter().filter_map(|k| m.remove(k)).map(|x| x.1).collect() };
     for x in t { x.close().await; }
     let c: Vec<String> = a.conns.lock().unwrap().iter().filter(|(_, v)| v.win == label).map(|(k, _)| k.clone()).collect();
     for x in c { let _ = disconnect(app.state::<App>(), x).await; }
@@ -214,7 +214,7 @@ async fn close_window(app: AppHandle, label: String) {
 }
 #[tauri::command] async fn shell_open(w: WebviewWindow, a: State<'_, App>, conn: String, cols: u16, rows: u16, out: Channel<InvokeResponseBody>) -> R<String> {
     let l = live(&a, &conn)?; let sk = logged(&a, l.conn.session.log, &l.conn.session.name, sink(out))?;
-    let t = l.conn.shell(cols, rows, sk).await.map_err(s)?; Ok(keep(&a, &w, t))
+    let (t, pid) = l.conn.shell_pid(cols, rows, sk).await.map_err(s)?; let id = keep(&a, &w, t); a.pids.lock().unwrap().insert(id.clone(), pid); Ok(id)
 }
 #[tauri::command] async fn local_open(w: WebviewWindow, a: State<'_, App>, shell: String, cols: u16, rows: u16, out: Channel<InvokeResponseBody>) -> R<String> {
     // Only shells this app found itself: the web layer cannot name a program to run.
@@ -225,7 +225,7 @@ async fn close_window(app: AppHandle, label: String) {
 #[tauri::command] async fn term_write(a: State<'_, App>, id: String, data: String) -> R<()> { if term(&a, &id)?.write(data.into_bytes()).await { Ok(()) } else { Err("This terminal has ended.".into()) } }
 #[tauri::command] async fn term_resize(a: State<'_, App>, id: String, cols: u16, rows: u16) -> R<()> { term(&a, &id)?.resize(cols, rows).await; Ok(()) }
 #[tauri::command] fn term_ack(a: State<App>, id: String, n: usize) { if let Ok(t) = term(&a, &id) { t.ack(n) } }
-#[tauri::command] async fn term_close(a: State<'_, App>, id: String) -> R<()> { let t = a.terms.lock().unwrap().remove(&id); if let Some((_, t)) = t { t.close().await; } Ok(()) }
+#[tauri::command] async fn term_close(a: State<'_, App>, id: String) -> R<()> { a.pids.lock().unwrap().remove(&id); let t = a.terms.lock().unwrap().remove(&id); if let Some((_, t)) = t { t.close().await; } Ok(()) }
 #[tauri::command] async fn tmux_attach(a: State<'_, App>, conn: String, name: String, cols: u16, rows: u16, out: Channel<tmux::Event>) -> R<String> {
     let l = live(&a, &conn)?;
     let t = Tmux::attach(l.conn.clone(), &name, &a.tag, cols, rows, Arc::new(move |e| { let _ = out.send(e); })).await.map_err(s)?;
@@ -244,6 +244,13 @@ async fn files(a: &App, conn: &str) -> R<Arc<Live>> { let l = live(a, conn)?; le
 macro_rules! f { ($a:expr, $c:expr, $f:ident => $e:expr) => {{ let l = files(&$a, &$c).await?; let $f = l.files.get().unwrap(); $e.await.map_err(s) }} }
 #[tauri::command] async fn file_real(a: State<'_, App>, conn: String, path: String) -> R<String> { f!(a, conn, f => f.real(&path)) }
 #[tauri::command] async fn file_list(a: State<'_, App>, conn: String, path: String) -> R<Vec<Entry>> { f!(a, conn, f => f.list(&path)) }
+/// What the server is doing, and the folder of a plain shell (`term`) on this connection.
+#[tauri::command] async fn host_stats(a: State<'_, App>, conn: String, term: Option<String>) -> R<Option<linehouse_core::host::Stats>> {
+    let c = live(&a, &conn)?.conn.clone();
+    let pid = term.and_then(|t| a.pids.lock().unwrap().get(&t).and_then(|p| p.get().copied()));
+    c.stats(pid).await.map_err(s)
+}
+#[tauri::command] async fn file_create(a: State<'_, App>, conn: String, path: String) -> R<()> { f!(a, conn, f => f.create(&path)) }
 #[tauri::command] async fn file_mkdir(a: State<'_, App>, conn: String, path: String) -> R<()> { f!(a, conn, f => f.mkdir(&path)) }
 #[tauri::command] async fn file_rename(a: State<'_, App>, conn: String, from: String, to: String) -> R<()> { f!(a, conn, f => f.rename(&from, &to)) }
 #[tauri::command] async fn file_remove(a: State<'_, App>, conn: String, path: String) -> R<()> { f!(a, conn, f => f.remove(&path)) }
@@ -328,10 +335,10 @@ pub fn run() {
             let store = Store::open(&dir)?;
             let tag = match store.doc("install")?.and_then(|v| v["tag"].as_str().map(String::from)) { Some(t) => t, None => { let t = uuid::Uuid::new_v4().simple().to_string(); store.set_doc("install", &serde_json::json!({ "tag": t }))?; t } };
             let vault = Arc::new(Vault::load(dir.join("vault.json"))?);
-            app.manage(App { dir, store, vault, conns: Default::default(), terms: Default::default(), tmuxes: Default::default(), tunnels: Default::default(), syncing: Default::default(), launch: Mutex::new(wanted(&std::env::args().collect::<Vec<_>>())), servers: Default::default(), asks: Default::default(), stops: Default::default(), tag });
+            app.manage(App { dir, store, vault, conns: Default::default(), pids: Default::default(), terms: Default::default(), tmuxes: Default::default(), tunnels: Default::default(), syncing: Default::default(), launch: Mutex::new(wanted(&std::env::args().collect::<Vec<_>>())), servers: Default::default(), asks: Default::default(), stops: Default::default(), tag });
             Ok(())
         })
         .on_window_event(|w, e| if let tauri::WindowEvent::Destroyed = e { let (app, l) = (w.app_handle().clone(), w.label().to_string()); tauri::async_runtime::spawn(close_window(app, l)); })
-        .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, tunnel_start, tunnel_stop, import_read, open_link, net_open, rdp_open, serial_ports, term_send, run_command, key_generate, key_list, key_install, tool_run, tool_dns, tool_reach, tool_wake, tool_scan, server_start, server_stop, log_list, log_read, log_delete, sync_state, sync_choose, sync_off, sync_run, window_open, launch, file_remove_tree, file_download_tree, file_upload_tree, updater::update_configured, updater::update_check, updater::update_install])
+        .invoke_handler(tauri::generate_handler![sessions, session_save, session_delete, session_secret, doc_get, doc_set, vault_state, vault_create, vault_unlock, vault_lock, vault_change, answer, host_forget, connect, disconnect, shell_open, local_open, local_shells, term_write, term_resize, term_ack, term_close, tmux_attach, tmux_pane, tmux_act, tmux_size, tmux_paste, file_real, file_list, host_stats, file_create, file_mkdir, file_rename, file_remove, file_chmod, file_read, file_write, file_download, file_upload, job_stop, tunnel_start, tunnel_stop, import_read, open_link, net_open, rdp_open, serial_ports, term_send, run_command, key_generate, key_list, key_install, tool_run, tool_dns, tool_reach, tool_wake, tool_scan, server_start, server_stop, log_list, log_read, log_delete, sync_state, sync_choose, sync_off, sync_run, window_open, launch, file_remove_tree, file_download_tree, file_upload_tree, updater::update_configured, updater::update_check, updater::update_install])
         .run(tauri::generate_context!()).expect("Linehouse could not start");
 }

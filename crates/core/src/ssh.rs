@@ -62,7 +62,9 @@ impl client::Handler for Client {
         Ok(())
     }
 }
-pub struct Conn { pub h: Handle<Client>, pub remotes: Remotes, pub session: Session, x11: Option<[u8; 16]>, _via: Option<Arc<Conn>> }
+pub struct Conn { pub h: Handle<Client>, pub remotes: Remotes, pub session: Session, x11: Option<[u8; 16]>, _via: Option<Arc<Conn>>, shells: Arc<tokio::sync::Mutex<std::collections::HashSet<u32>>> }
+/// The process behind a plain shell, once known.
+pub type Pid = Arc<std::sync::OnceLock<u32>>;
 pub struct Ctx { pub known: PathBuf, pub vault: Arc<Vault>, pub ask: Arc<dyn Ask>, pub lookup: Arc<dyn Fn(&str) -> Result<Session> + Send + Sync> }
 
 pub fn expand(p: &str) -> PathBuf {
@@ -102,7 +104,7 @@ fn connect_depth<'a>(ctx: &'a Ctx, s: &'a Session, depth: u8) -> std::pin::Pin<B
         };
         let mut h = match r { Ok(h) => h, Err(e) => return Err(refused.lock().unwrap().take().unwrap_or(e.into())) };
         sign_in(ctx, s, &mut h).await?;
-        Ok(Arc::new(Conn { h, remotes, session: s.clone(), x11, _via: via }))
+        Ok(Arc::new(Conn { h, remotes, session: s.clone(), x11, _via: via, shells: Default::default() }))
     })
 }
 async fn sign_in(ctx: &Ctx, s: &Session, h: &mut Handle<Client>) -> Result<()> {
@@ -199,7 +201,11 @@ impl Conn {
         }
         Ok((code, out))
     }
-    pub async fn shell(self: &Arc<Self>, cols: u16, rows: u16, sink: Sink) -> Result<Term> {
+    pub async fn shell(self: &Arc<Self>, cols: u16, rows: u16, sink: Sink) -> Result<Term> { Ok(self.shell_pid(cols, rows, sink).await?.0) }
+    /// Also finds the shell's process, so the folder it is in can be read later.
+    pub async fn shell_pid(self: &Arc<Self>, cols: u16, rows: u16, sink: Sink) -> Result<(Term, Pid)> {
+        // One at a time: the new process is told from the ones already known.
+        let mut known = self.shells.clone().lock_owned().await;
         let ch = self.h.channel_open_session().await?;
         if self.session.agent_forward { let _ = ch.agent_forward(false).await; }
         if let Some(c) = self.x11 { ch.request_x11(false, false, crate::x11::PROTO, crate::x11::hex(&c), 0).await?; }
@@ -209,6 +215,19 @@ impl Conn {
         let (term, out, mut rx) = pair(sink);
         let (mut r, w) = ch.split();
         let keep = self.clone();
+        let pid = Pid::default();
+        let (c, found) = (self.clone(), pid.clone());
+        tokio::spawn(async move {
+            for wait in [150, 400, 1200] {
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                let Some(l) = c.shell_pids().await else { return };
+                let new: Vec<u32> = l.iter().copied().filter(|p| !known.contains(p)).collect();
+                known.retain(|p| l.contains(p));
+                // Two at once means we cannot tell which is ours.
+                if let [p] = new[..] { known.insert(p); let _ = found.set(p); return }
+                if !new.is_empty() { known.extend(new); return }
+            }
+        });
         if !self.session.start_command.is_empty() { w.data_bytes(format!("{}\n", self.session.start_command)).await?; }
         let wt = tokio::spawn(async move {
             while let Some(c) = rx.recv().await {
@@ -235,6 +254,6 @@ impl Conn {
             out.exit(clean.unwrap_or_else(|| "lost: The connection dropped.".into()));
             drop(keep);
         });
-        Ok(term)
+        Ok((term, pid))
     }
 }
