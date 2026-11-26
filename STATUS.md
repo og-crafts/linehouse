@@ -6,7 +6,7 @@ Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 ## Resume here (2026-11-26)
 **All approved screens built, branch `feature/screens` (pushed 2026-11-26, no PR), on top of `feature/autocomplete-kit`.**
 Windows-only build run 45752475635 green; installer in the Predator's Downloads as `Linehouse_0.1.0_x64-setup-screens.exe`
-(SHA-256 074b069b…0bc31, matched after copying), not tried yet; it replaced the autocomplete one. Pages are tabs (`pages` in App.tsx):
+(SHA-256 074b069b…0bc31, matched after copying), not tried yet; older installers (autocomplete, workbench, first run) deleted 2026-11-26. Pages are tabs (`pages` in App.tsx):
 Home + first start, New session, groups, find anything (Ctrl+Shift+P), two-sided files (pause, compare, conflicts), tunnels, snippets drawer, run on many,
 keys, workspaces, logs (search), tools, import, sync review, settings, editor tab, sign-in steps and server-key screen in the terminal, reopen-work
 with tmux previews, lost-connection bar over the old screen, production paste, remote desktop bar, drag-and-drop upload into the file panel.
@@ -45,7 +45,7 @@ Not checked: live core tests, Windows, macOS. `desk gate --rust` does not pass y
    cancelled; limit now 60, not rerun yet. Installers build on main, tags and manual runs only; PRs run
    tests only (paid minutes; use `[skip ci]` for docs). Dependabot: #2, #3, #6 closed 2026-11-25; open: #1 (Tauri CLI, merge
    after a rerun), #4 and #5 (vault crypto, check that existing vaults still open first).
-3. Next, in order: try `Linehouse_0.1.0_x64-setup.exe` (in the Predator's Downloads since 2026-11-25, from that run, not yet installed) (nothing has ever run on Windows or macOS); fix what
+3. Next, in order: try `Linehouse_0.1.0_x64-setup-screens.exe` (the only Linehouse installer left in the Predator's Downloads, 2026-11-26) (nothing has ever run on Windows or macOS); fix what
    that finds; finish the open review items; then the "Not done" list, starting with phase 1-4 gaps.
 4. Open review items: uploading a folder again stops at files already there; tmux pane could imitate control lines
    (unconfirmed); sync delete leaves unused vault entries; RDP frame joining copies too much.
