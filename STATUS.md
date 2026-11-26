@@ -1,10 +1,12 @@
-# Status (2026-11-25)
+# Status (2026-11-26)
 
 Private repo og-crafts/linehouse (since 2026-11-25). Named Linehouse by the owner 2026-11-25 (codename was OutReach; the local folder still is). Trademarks and domain not checked.
 Plan: ../docs/2026-11-24-product-plan.md. tmux proof: ../spike-tmux/RESULT.md.
 
-## Resume here (2026-11-25)
-**All approved screens built, branch `feature/screens` (LOCAL, not pushed), on top of `feature/autocomplete-kit`.** Pages are tabs (`pages` in App.tsx):
+## Resume here (2026-11-26)
+**All approved screens built, branch `feature/screens` (pushed 2026-11-26, no PR), on top of `feature/autocomplete-kit`.**
+Windows-only build run 45752475635 green; installer in the Predator's Downloads as `Linehouse_0.1.0_x64-setup-screens.exe`
+(SHA-256 074b069b…0bc31, matched after copying), not tried yet; it replaced the autocomplete one. Pages are tabs (`pages` in App.tsx):
 Home + first start, New session, groups, find anything (Ctrl+Shift+P), two-sided files (pause, compare, conflicts), tunnels, snippets drawer, run on many,
 keys, workspaces, logs (search), tools, import, sync review, settings, editor tab, sign-in steps and server-key screen in the terminal, reopen-work
 with tmux previews, lost-connection bar over the old screen, production paste, remote desktop bar, drag-and-drop upload into the file panel.
@@ -25,7 +27,7 @@ Not checked: live core tests, Windows, macOS. `desk gate --rust` does not pass y
    only, command-like lines without secrets), folders, git branches, package.json scripts, snippets, common commands. Off: production (opt-in),
    Type to all, recording, full-screen programs, after keys like arrows or the shell's own Tab. Tab is taken only while the list shows (Esc, then Tab =
    the shell's). Checked: 47 window tests, walk4, independent review (fixed; left: whole-folder listings, Esc/Tab as approved).
-   Windows build with both (run 45660155851) is in the Predator's Downloads: `Linehouse_0.1.0_x64-setup-autocomplete.exe`, not tried yet.
+   Windows build with both (run 45660155851): replaced by the screens installer 2026-11-26.
 0. **Workbench redesign, branch `feature/workbench` (pushed, no PR).** Owner approved the design (graphite default, Grove as second look):
    https://claude.ai/artifact/H6JyjprscsnKyN865GrpQN, copy in `../docs/design-2026-11-25`. Built: new look, tool bar, files/hosts side
    panel that follows the terminal's folder, status strip. Checked on Linux: all walks (walk, walk2, walk3), 32 core, 11 live (tmux 3.2a, 3.6), 32 window tests;
