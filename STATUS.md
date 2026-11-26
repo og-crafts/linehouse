@@ -27,7 +27,6 @@ Not checked: live core tests, Windows, macOS. `desk gate --rust` does not pass y
    only, command-like lines without secrets), folders, git branches, package.json scripts, snippets, common commands. Off: production (opt-in),
    Type to all, recording, full-screen programs, after keys like arrows or the shell's own Tab. Tab is taken only while the list shows (Esc, then Tab =
    the shell's). Checked: 47 window tests, walk4, independent review (fixed; left: whole-folder listings, Esc/Tab as approved).
-   Windows build with both (run 45660155851): replaced by the screens installer 2026-11-26.
 0. **Workbench redesign, branch `feature/workbench` (pushed, no PR).** Owner approved the design (graphite default, Grove as second look):
    https://claude.ai/artifact/H6JyjprscsnKyN865GrpQN, copy in `../docs/design-2026-11-25`. Built: new look, tool bar, files/hosts side
    panel that follows the terminal's folder, status strip. Checked on Linux: all walks (walk, walk2, walk3), 32 core, 11 live (tmux 3.2a, 3.6), 32 window tests;
