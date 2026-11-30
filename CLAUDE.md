@@ -22,6 +22,6 @@ walk3 needs `podman run -d --name linehouse-rdp -p 127.0.0.1:3390:3390 linehouse
 to `target/debug/`. Images: `podman build -t linehouse-ui lab/ui`, `-t linehouse-rdp-lab lab/rdp`.
 
 ## Git and tracking
-Identity: og-crafterr noreply (set in this clone). `GH_TOKEN=$(gh auth token --user og-crafts) gh ...`.
+Identity: OG Crafts <ogcrafts20@gmail.com> (owner, 2026-11-30; older commits use the og-crafterr noreply address, leave them). `GH_TOKEN=$(gh auth token --user og-crafts) gh ...`.
 Push, merge, tag and publish only when the owner asks; work on branches with PRs from here on.
 Board: `KAN_BOARD=p35otqw248q2 ~/bin/kan show`. Keep it, STATUS.md and memory current at the end of a session.
