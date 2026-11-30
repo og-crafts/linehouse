@@ -147,6 +147,17 @@ mod tests {
         x.lock();
         assert!(x.put(None, "x").is_err());
     }
+    /// Made with argon2 0.5 + chacha20poly1305 0.10 (2026-11-30). Crate updates must still open vaults people already have.
+    const OLD_VAULT: &str = r#"{"format":1,"salt":"IFd69kJ6rinp2lXJLZxCww==","m":65536,"t":3,"p":1,"by":"password","key":"UsRNHj7a/5y9dxkvDa9aJGqodPvZi4fa0R+NxlXxIbai6WJ7WIuUrK1lOcbEZFJeQjOnFq5yeRM6A46uu0lm0gVc4vX2HbM8","entries":{"c8ce1d38-8416-43cf-9ad9-a1fffd44a41a":"loS4fCIm2Wzb9TXORjoHbk1WbZDHuv9Qrc/yKjNCSOlejnBF7tOWaah4z0QTrrtFMicq9MvU"}}"#;
+    #[test]
+    fn opens_a_vault_made_by_earlier_crate_versions() {
+        let d = tempfile::tempdir().unwrap(); let p = d.path().join("vault.json");
+        std::fs::write(&p, OLD_VAULT).unwrap();
+        let v = Vault::load(&p).unwrap();
+        assert!(matches!(v.unlock("wrong password"), Err(Error::WrongPassword)));
+        v.unlock("correct horse").unwrap();
+        assert_eq!(&*v.get("c8ce1d38-8416-43cf-9ad9-a1fffd44a41a").unwrap(), "hunter2-sekret");
+    }
     #[test]
     fn swapped_entries_and_weak_parameters_are_refused() {
         let d = tempfile::tempdir().unwrap(); let p = d.path().join("vault.json");
