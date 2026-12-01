@@ -8,7 +8,7 @@ description = "Sessions, SSH, tmux, files and tunnels. No UI and no Tauri."
 [dependencies]
 argon2 = "0.6"
 async-trait = "0.1"
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 chacha20poly1305 = "0.11"
 portable-pty = "0.9"
