@@ -52,6 +52,13 @@ pub fn name(title: &str, stamp: u64) -> String {
     let t: String = title.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' }).take(60).collect();
     format!("{}-{stamp}.log", t.trim_start_matches('.'))
 }
+/// How often a text appears in a log, whatever its case. Reads in pieces, so a large log costs no memory.
+pub fn count(path: &Path, q: &str) -> Result<usize> {
+    use std::io::{BufRead, Read};
+    let q = q.to_lowercase(); if q.is_empty() { return Ok(0); }
+    let mut r = std::io::BufReader::new(std::fs::File::open(path)?); let (mut n, mut b) = (0, vec![]);
+    loop { b.clear(); if r.by_ref().take(1 << 20).read_until(b'\n', &mut b)? == 0 { return Ok(n) } n += String::from_utf8_lossy(&b).to_lowercase().matches(&q).count(); }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +75,6 @@ mod tests {
         let n = Arc::new(Mutex::new(0)); let m = n.clone();
         let s = tee(Arc::new(move |_| *m.lock().unwrap() += 1), &f).unwrap();
         s(Event::Data(bytes::Bytes::from_static(b"hi\x1b[K\r\n"))); s(Event::Exit("done".into()));
-        assert_eq!(std::fs::read_to_string(&f).unwrap(), "hi\n\n[done]\n"); assert_eq!(*n.lock().unwrap(), 2);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "hi\n\n[done]\n"); assert_eq!(*n.lock().unwrap(), 2); assert_eq!((count(&f, "DONE").unwrap(), count(&f, "x").unwrap(), count(&f, "").unwrap()), (1, 0, 0));
     }
 }

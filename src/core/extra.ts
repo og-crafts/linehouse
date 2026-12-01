@@ -2,7 +2,7 @@ import { leaves, valid, type Tree } from './layout'
 /** A saved set of tabs. Programs do not come back; sessions are opened again. */
 export interface SavedLeaf { session: string | null; shell: string; title: string }
 export interface SavedTab { tree: Tree; at: string; items: Record<string, SavedLeaf> }
-export interface Workspace { id: string; name: string; tabs: SavedTab[] }
+export interface Workspace { id: string; name: string; tabs: SavedTab[]; tunnels: string[] }
 export function readTabs(x: unknown): SavedTab[] {
   if (!Array.isArray(x)) return []
   return x.flatMap((t: SavedTab) => {
@@ -11,7 +11,7 @@ export function readTabs(x: unknown): SavedTab[] {
     return ok && new Set(leaves(t.tree)).size === leaves(t.tree).length ? [{ tree: t.tree, at: leaves(t.tree).includes(t.at) ? t.at : leaves(t.tree)[0], items: t.items }] : []
   })
 }
-export function readWorkspaces(x: unknown): Workspace[] { return Array.isArray(x) ? x.flatMap((w) => (w && typeof w.id === 'string' && typeof w.name === 'string' ? [{ id: w.id, name: w.name, tabs: readTabs(w.tabs) }] : [])) : [] }
+export function readWorkspaces(x: unknown): Workspace[] { return Array.isArray(x) ? x.flatMap((w) => (w && typeof w.id === 'string' && typeof w.name === 'string' ? [{ id: w.id, name: w.name, tabs: readTabs(w.tabs), tunnels: Array.isArray(w.tunnels) ? w.tunnels.filter((x: unknown) => typeof x === 'string') : [] }] : [])) : [] }
 /** New ids, so the same workspace can be opened twice. */
 export function renew(t: SavedTab, id: () => string): SavedTab {
   const map = new Map(leaves(t.tree).map((l) => [l, id()]))

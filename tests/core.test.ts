@@ -42,7 +42,7 @@ describe('tunnels', () => {
     const { restartTunnels, running, startTunnel, stopTunnel } = await import('../src/core/tunnels')
     invoke.mockReset(); let n = 0
     invoke.mockImplementation(async (c: string) => (c === 'connect' ? { conn: `k${++n}`, tmux: null } : c === 'tunnel_start' ? [`t${n}`, 1] : undefined))
-    const d = { id: 'd', kind: 'local' as const, bind: '', bindPort: 1, toHost: 'h', toPort: 2, autoStart: true }
+    const d = { id: 'd', name: '', kind: 'local' as const, bind: '', bindPort: 1, toHost: 'h', toPort: 2, autoStart: true }
     await startTunnel('tt', d); await startTunnel('tt', d); expect(invoke.mock.calls.filter((x) => x[0] === 'tunnel_start').length).toBe(1)
     await drop('tt', 'k1'); expect(await restartTunnels('tt', [d])).toEqual([]); expect(running.get('d')!.id).toBe('t2')
     await stopTunnel('d'); expect(running.size).toBe(0)

@@ -2,6 +2,11 @@
 export function pasteRisk(text: string): 'none' | 'lines' {
   return /[\r\n]/.test(text.replace(/[\r\n]+$/, '')) || /[\r\n]$/.test(text) ? 'lines' : 'none'
 }
+/** With bracketed paste (`held`) the shell keeps the text until Enter. `quiet`: what to paste so that nothing runs, if that is possible. */
+export function pastePlan(t: string, held: boolean): { lines: number; runs: number; quiet: string | null } {
+  const q = t.replace(/[\r\n]+$/, ''), lines = q.split(/\r\n|\r|\n/).length
+  return { lines, runs: held ? 0 : lines - (q === t ? 1 : 0), quiet: held || lines === 1 ? q : null }
+}
 /** Removes control characters (including the end-of-paste mark) that could act as key presses. */
 // eslint-disable-next-line no-control-regex
 export const cleanPaste = (t: string) => t.replace(/\r\n/g, '\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x80-\x9f]/g, '')

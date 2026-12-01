@@ -8,6 +8,7 @@ Desktop app for working on servers: Tauri 2, React/TypeScript, Rust. Start with 
 - Folder sync must never carry anything that runs, opens or trusts (see `sync.rs`).
 - Native tmux needs 3.2+. Terminals on WebKitGTK use the plain renderer (WebGL stayed blank).
 - Public copy never compares with another product; other tools are named only as import formats.
+- Follow the `desktop-pipeline` skill. `kit/` and `src/tokens.css` are copied or generated: never edit them here; `desk sync`.
 
 ## Commands
 Node is in `~/.local/node/bin`, Cargo in `~/.cargo/bin` (neither on PATH). The homelab runs out of memory easily:
@@ -16,7 +17,7 @@ Node is in `~/.local/node/bin`, Cargo in `~/.cargo/bin` (neither on PATH). The h
     npx tsc --noEmit && npx vitest run && npx vite build
     cargo test -p linehouse-core --lib
     lab/up.sh 3.6 && LINEHOUSE_LAB=1 cargo test -p linehouse-core --test live -- --test-threads=1   # skips silently without the variable
-    cargo build -p linehouse --features tauri/custom-protocol && lab/ui/run.sh walk.py   # real app, virtual display; also walk2, walk3
+    cargo build -p linehouse --features tauri/custom-protocol && lab/ui/run.sh walk.py   # real app, virtual display; also walk2, walk3, walk4 (suggestions), walk5 (pages); `lab/ui/all.sh` builds and runs them
 
 walk3 needs `podman run -d --name linehouse-rdp -p 127.0.0.1:3390:3390 linehouse-rdp-lab` and `rdp/target/debug/linehouse-rdp` copied
 to `target/debug/`. Images: `podman build -t linehouse-ui lab/ui`, `-t linehouse-rdp-lab lab/rdp`.

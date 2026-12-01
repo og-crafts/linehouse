@@ -1,6 +1,6 @@
 //! Against a real OpenSSH + tmux (lab/up.sh). Run with: LINEHOUSE_LAB=1 cargo test --test live -- --test-threads=1
-use linehouse_core::{files::Files, model::*, ssh::{self, Ask, Conn, Ctx}, term, tmux::{self, Action, Node, Tmux}, tunnel, vault::Vault, Error};
-use std::{sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc, Mutex}, time::Duration};
+use linehouse_core::{files::{Files, Over, Stop}, model::*, ssh::{self, Ask, Conn, Ctx}, term, tmux::{self, Action, Node, Tmux}, tunnel, vault::Vault, Error};
+use std::{sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex}, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use zeroize::Zeroizing;
 
@@ -8,7 +8,7 @@ struct Bot { accept: bool, secret: Option<String>, hosts: AtomicUsize, secrets: 
 #[async_trait::async_trait]
 impl Ask for Bot {
     async fn host_key(&self, _h: &str, _p: u16, _k: &str, f: &str) -> bool { assert!(f.starts_with("SHA256:")); self.hosts.fetch_add(1, Ordering::SeqCst); self.accept }
-    async fn secret(&self, _t: &str, _p: &str, _e: bool) -> Option<Zeroizing<String>> { self.secrets.fetch_add(1, Ordering::SeqCst); self.secret.clone().map(Zeroizing::new) }
+    async fn secret(&self, _q: &ssh::Question<'_>) -> Option<Zeroizing<String>> { self.secrets.fetch_add(1, Ordering::SeqCst); self.secret.clone().map(Zeroizing::new) }
 }
 fn lab() -> bool { std::env::var("LINEHOUSE_LAB").is_ok() }
 fn key(n: &str) -> String { format!("{}/../../lab/{n}", env!("CARGO_MANIFEST_DIR")) }
@@ -90,25 +90,25 @@ async fn files() {
     let p = |n: &str| format!("{base}/{n}");
     let data: Vec<u8> = (0..9_000_000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
     let l = d.path().join("up.bin"); std::fs::write(&l, &data).unwrap();
-    let no = AtomicBool::new(false); let pr: linehouse_core::files::Progress = Arc::new(|_, _| {});
-    f.upload(&l, &p("é x.bin"), false, &no, &pr).await.unwrap();
-    assert!(f.upload(&l, &p("é x.bin"), false, &no, &pr).await.is_err());
+    let no = Stop::default(); let pr: linehouse_core::files::Progress = Arc::new(|_, _| {});
+    f.upload(&l, &p("é x.bin"), Over::No, &no, &pr).await.unwrap();
+    assert!(f.upload(&l, &p("é x.bin"), Over::No, &no, &pr).await.is_err());
     f.chmod(&p("é x.bin"), 0o640).await.unwrap();
-    f.upload(&l, &p("é x.bin"), true, &no, &pr).await.unwrap();
+    f.upload(&l, &p("é x.bin"), Over::Replace, &no, &pr).await.unwrap();
     assert_eq!(f.list(&base).await.unwrap()[0].mode, 0o640);
     // stop part way, then resume
-    let to = d.path().join("down.bin"); let stop = Arc::new(AtomicBool::new(false)); let s2 = stop.clone();
-    let pr2: linehouse_core::files::Progress = Arc::new(move |a, _| if a > 3_000_000 { s2.store(true, Ordering::SeqCst) });
-    assert!(f.download(&p("é x.bin"), &to, false, &stop, &pr2).await.is_err()); assert!(!to.exists());
+    let to = d.path().join("down.bin"); let stop = Arc::new(Stop::default()); let s2 = stop.clone();
+    let pr2: linehouse_core::files::Progress = Arc::new(move |a, _| if a > 3_000_000 { s2.stop() });
+    assert!(f.download(&p("é x.bin"), &to, Over::No, &stop, &pr2).await.is_err()); assert!(!to.exists());
     let first = Arc::new(Mutex::new(0u64)); let f2 = first.clone();
     let pr3: linehouse_core::files::Progress = Arc::new(move |a, _| { let mut x = f2.lock().unwrap(); if *x == 0 { *x = a } });
-    f.download(&p("é x.bin"), &to, false, &no, &pr3).await.unwrap();
+    f.download(&p("é x.bin"), &to, Over::No, &no, &pr3).await.unwrap();
     assert!(*first.lock().unwrap() > 3_000_000, "did not resume"); assert!(std::fs::read(&to).unwrap() == data);
     // a changed remote file is never resumed into a mix
-    std::fs::remove_file(&to).unwrap(); stop.store(false, Ordering::SeqCst);
-    assert!(f.download(&p("é x.bin"), &to, false, &stop, &pr2).await.is_err());
+    std::fs::remove_file(&to).unwrap(); let stop = Stop::default(); stop.stop();
+    assert!(f.download(&p("é x.bin"), &to, Over::No, &stop, &pr2).await.is_err());
     c.run(&format!("head -c 5000000 /dev/zero > '{}'", p("é x.bin"))).await.unwrap();
-    f.download(&p("é x.bin"), &to, false, &no, &pr).await.unwrap(); assert!(std::fs::read(&to).unwrap() == vec![0; 5_000_000]);
+    f.download(&p("é x.bin"), &to, Over::No, &no, &pr).await.unwrap(); assert!(std::fs::read(&to).unwrap() == vec![0; 5_000_000]);
     // editing
     c.run(&format!("printf one > {0}; chmod 600 {0}", p("e.txt"))).await.unwrap();
     let (t, st) = f.read_text(&p("e.txt")).await.unwrap(); assert_eq!(t, "one");
@@ -125,7 +125,7 @@ async fn files() {
 async fn tunnels() {
     if !lab() { return }
     let (_d, c) = conn().await;
-    let def = |kind, to: u16| TunnelDef { id: "t".into(), kind, bind: String::new(), bind_port: 0, to_host: "127.0.0.1".into(), to_port: to, auto_start: false };
+    let def = |kind, to: u16| TunnelDef { name: String::new(), id: "t".into(), kind, bind: String::new(), bind_port: 0, to_host: "127.0.0.1".into(), to_port: to, auto_start: false };
     let banner = |p: u16| async move { let mut s = tokio::net::TcpStream::connect(("127.0.0.1", p)).await.unwrap(); let mut b = [0; 7]; s.read_exact(&mut b).await.unwrap(); b };
     let t = tunnel::start(c.clone(), def(TunnelKind::Local, 22)).await.unwrap();
     for _ in 0..5 { assert_eq!(&banner(t.port).await, b"SSH-2.0"); }
@@ -157,6 +157,44 @@ async fn attach(c: &Arc<Conn>, name: &str) -> (Tmux, Evs) {
 }
 fn wins(e: &Evs) -> Vec<tmux::Window> { e.lock().unwrap().iter().rev().find_map(|x| if let tmux::Event::Windows { windows, .. } = x { Some(windows.clone()) } else { None }).unwrap_or_default() }
 fn ids(n: &Node) -> Vec<u32> { match n { Node::Pane { id, .. } => vec![*id], Node::Row { kids, .. } | Node::Col { kids, .. } => kids.iter().flat_map(ids).collect() } }
+#[tokio::test(flavor = "multi_thread")]
+async fn stats_and_folders() {
+    if !lab() { return }
+    let (_d, c) = conn().await;
+    let st = c.stats(None).await.unwrap().unwrap();
+    assert!(st.cpu_all > 0 && st.mem_all > st.mem_used && st.disk_all > 0 && st.uptime > 0 && st.cwd.is_none(), "{st:?}");
+    // branches, also in a folder whose name is hostile; the name is never run
+    c.run("rm -rf /tmp/g /tmp/ran; cd /tmp && mkdir g && cd g && mkdir \"a'; cd ..; >ran; '\" && cd a* && git init -q -b main . && git -c user.name=a -c user.email=a@b commit -q --allow-empty -m x && git branch feature/x").await.unwrap();
+    let gd = String::from_utf8(c.run("cd /tmp/g/a* && pwd").await.unwrap().1).unwrap();
+    assert_eq!(c.branches(gd.trim_end()).await.unwrap(), ["feature/x", "main"]);
+    assert_ne!(c.run("ls ~/ran /tmp/ran /tmp/g/ran 2>/dev/null | grep -q .").await.unwrap().0, Some(0), "the folder name was run");
+    assert!(c.branches("/tmp\nx").await.is_err());
+    // two plain shells on one connection: each has its own folder, and nothing was typed for it
+    c.run("mkdir -p '/tmp/fo l/é' /tmp/two").await.unwrap();
+    let seen: Arc<Mutex<Vec<u8>>> = Default::default(); let sk = seen.clone();
+    let (a, pa) = c.shell_pid(80, 24, Arc::new(move |e| if let term::Event::Data(b) = e { sk.lock().unwrap().extend(&b) })).await.unwrap();
+    let (b, pb) = c.shell_pid(80, 24, Arc::new(|_| {})).await.unwrap();
+    until(10, "pids", || pa.get().is_some() && pb.get().is_some()).await;
+    assert!(!String::from_utf8_lossy(&seen.lock().unwrap()).contains("proc"));
+    a.write("cd '/tmp/fo l/é'\n").await; b.write("cd /tmp/two\n").await; tokio::time::sleep(Duration::from_millis(600)).await;
+    let cwd = |p: ssh::Pid| { let c = c.clone(); async move { c.stats(p.get().copied()).await.unwrap().unwrap().cwd } };
+    assert_eq!((cwd(pa.clone()).await.as_deref(), cwd(pb.clone()).await.as_deref()), (Some("/tmp/fo l/é"), Some("/tmp/two")));
+    // a gone folder and a folder with a line break are not followed
+    b.write("rmdir /tmp/two\n").await; tokio::time::sleep(Duration::from_millis(400)).await; assert_eq!(cwd(pb.clone()).await, None);
+    b.write("mkdir -p $'/tmp/x\\n%exit'; cd $'/tmp/x\\n%exit'\n").await; tokio::time::sleep(Duration::from_millis(400)).await; assert_eq!(cwd(pb).await, None);
+    a.close().await; b.close().await;
+    let f = Files::open(&c).await.unwrap(); let n = format!("/tmp/new-{}", std::process::id());
+    f.create(&n).await.unwrap(); assert!(f.create(&n).await.is_err(), "must not replace");
+    // tmux tells by itself
+    c.run("tmux kill-server").await.unwrap(); tokio::time::sleep(Duration::from_millis(500)).await;
+    let (t, e) = attach(&c, "fol").await; until(10, "windows", || wins(&e).len() == 1).await;
+    let id = ids(&wins(&e)[0].layout)[0]; let p = pane(&t, id).await;
+    let at = |w: &str| e.lock().unwrap().iter().rev().find_map(|x| if let tmux::Event::Path { pane, path } = x { Some(*pane == id && path == w) } else { None }).unwrap_or(false);
+    p.t.write("cd '/tmp/fo l/é'\n").await; until(10, "tmux folder", || at("/tmp/fo l/é")).await;
+    p.t.write("cd $'/tmp/x\\n%exit'\n").await; tokio::time::sleep(Duration::from_millis(2500)).await; assert!(at("/tmp/fo l/é"), "a name with a line break is not followed");
+    p.t.write("cd /usr; echo still$((1+1))here\n").await; until(10, "still attached", || at("/usr") && p.has("still2here")).await;
+    c.run("tmux kill-server").await.unwrap();
+}
 #[tokio::test(flavor = "multi_thread")]
 async fn tmux_native() {
     if !lab() { return }
@@ -230,13 +268,16 @@ async fn tmux_too_old_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn folders_keys_and_x11() {
     if !lab() { return }
-    let (d, c) = conn().await; let f = Files::open(&c).await.unwrap(); let st = AtomicBool::new(false); let pr: linehouse_core::files::Progress = Arc::new(|_, _| {});
+    let (d, c) = conn().await; let f = Files::open(&c).await.unwrap(); let st = Stop::default(); let pr: linehouse_core::files::Progress = Arc::new(|_, _| {});
     let up = d.path().join("up"); std::fs::create_dir_all(up.join("a/b")).unwrap(); std::fs::write(up.join("x"), "1").unwrap(); std::fs::write(up.join("a/b/y"), vec![9u8; 300_000]).unwrap();
     let r = format!("/tmp/t-{}", std::process::id());
-    f.upload_tree(&up, &r, &st, &pr).await.unwrap();
+    f.upload_tree(&up, &r, Over::No, &st, &pr).await.unwrap();
+    // again: refused, then only what is missing
+    assert!(f.upload_tree(&up, &r, Over::No, &st, &pr).await.unwrap_err().to_string().starts_with("exists:")); f.upload_tree(&up, &r, Over::Skip, &st, &pr).await.unwrap(); f.upload_tree(&up, &r, Over::Replace, &st, &pr).await.unwrap();
     c.run(&format!("ln -s /etc {r}/link")).await.unwrap();
-    assert_eq!(f.download_tree(&r, &d.path().join("down"), &st, &pr).await.unwrap(), 1);
+    assert_eq!(f.download_tree(&r, &d.path().join("down"), Over::No, &st, &pr).await.unwrap(), 1);
     assert_eq!(std::fs::read(d.path().join("down/a/b/y")).unwrap(), vec![9u8; 300_000]);
+    f.upload_from(&b"abc"[..], 3, &format!("{r}/s"), Over::No, &st, &pr).await.unwrap(); assert!(f.upload_from(&b"ab"[..], 3, &format!("{r}/t"), Over::No, &st, &pr).await.is_err() && !f.list(&r).await.unwrap().iter().any(|e| e.name.starts_with('t') || e.name.contains("linehouse-")));
     f.remove_tree(&r, &st).await.unwrap(); assert!(f.list(&r).await.is_err()); assert!(f.list("/etc").await.unwrap().len() > 5);
     assert!(f.remove_tree("/", &st).await.is_err());
     let k = d.path().join("new"); let line = linehouse_core::keys::generate(&k, "t", "").unwrap();
@@ -248,4 +289,20 @@ async fn folders_keys_and_x11() {
     let t = s2.shell(80, 24, Arc::new(move |e| if let term::Event::Data(b) = e { g.lock().unwrap().extend(b) })).await.unwrap();
     t.write("echo D=$DISPLAY=\n").await;
     until(5, "DISPLAY", || String::from_utf8_lossy(&got.lock().unwrap()).contains("D=localhost:10")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn preview_end_and_pause() {
+    if !lab() { return }
+    let (d, c) = conn().await;
+    c.run("tmux -f /dev/null new-session -d -s 'prev iew' 'printf \"one\\ntwo\\033[31m red\\n\"; sleep 60'").await.unwrap(); tokio::time::sleep(Duration::from_millis(700)).await;
+    let p = tmux::probe(&c).await.unwrap().unwrap(); assert!(p.sessions.iter().any(|s| s.name == "prev iew" && s.idle < 120), "{p:?}");
+    assert_eq!(tmux::preview(&c, "prev iew").await.unwrap(), ["one", "two red"]);
+    tmux::end(&c, "prev iew").await.unwrap(); assert!(tmux::end(&c, "prev").await.is_err() && !tmux::probe(&c).await.unwrap().unwrap().sessions.iter().any(|s| s.name == "prev iew"));
+    // paused: no progress; going on finishes it
+    let f = Arc::new(Files::open(&c).await.unwrap()); let l = d.path().join("big"); std::fs::write(&l, vec![7; 3_000_000]).unwrap();
+    let (st, n) = (Arc::new(Stop::default()), Arc::new(AtomicUsize::new(0))); st.pause(true);
+    let (f2, s2, n2, l2) = (f.clone(), st.clone(), n.clone(), l.clone());
+    let j = tokio::spawn(async move { let pr: linehouse_core::files::Progress = Arc::new(move |x, _| n2.store(x as usize, Ordering::SeqCst)); f2.upload(&l2, "/tmp/paused", Over::Replace, &s2, &pr).await });
+    tokio::time::sleep(Duration::from_millis(800)).await; assert_eq!(n.load(Ordering::SeqCst), 0); st.pause(false); j.await.unwrap().unwrap(); assert_eq!(n.load(Ordering::SeqCst), 3_000_000); c.run("rm /tmp/paused").await.unwrap();
 }

@@ -7,7 +7,14 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  # "windows" builds only that installer, to spare minutes when one is needed to try something.
   workflow_dispatch:
+    inputs:
+      only:
+        description: What to build
+        type: choice
+        options: [all, windows]
+        default: all
 
 # Read-only by default. The two jobs that attach files to a draft release ask for more themselves.
 # Third-party actions are pinned to a commit; Dependabot proposes the bumps (.github/dependabot.yml).
@@ -26,6 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22, cache: npm }
+      - run: python3 kit/checks/verify.py
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -33,6 +41,7 @@ jobs:
 
   # The desktop side's own tests, and clippy (warnings are shown, only errors fail the job).
   rust:
+    if: inputs.only != 'windows'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
@@ -58,6 +67,7 @@ jobs:
 
   # The core against a real OpenSSH and three tmux versions.
   servers:
+    if: inputs.only != 'windows'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy: { fail-fast: false, matrix: { tmux: ['3.2a', '3.4', '3.6'] } }
@@ -81,22 +91,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            name: windows
-            args: ''
-          - os: ubuntu-22.04
-            name: linux
-            args: ''
-          - os: ubuntu-22.04-arm
-            name: linux-arm64
-            args: ''
-          # One .dmg for Intel and Apple-silicon Macs.
-          - os: macos-latest
-            name: macos-universal
-            args: '--target universal-apple-darwin'
-            helper: universal-apple-darwin
-            targets: aarch64-apple-darwin,x86_64-apple-darwin
+        # macOS: one .dmg for Intel and Apple-silicon Macs.
+        include: >-
+          ${{ fromJSON(inputs.only == 'windows'
+          && '[{"os": "windows-latest", "name": "windows", "args": ""}]'
+          || '[{"os": "windows-latest", "name": "windows", "args": ""},
+          {"os": "ubuntu-22.04", "name": "linux", "args": ""},
+          {"os": "ubuntu-22.04-arm", "name": "linux-arm64", "args": ""},
+          {"os": "macos-latest", "name": "macos-universal", "args": "--target universal-apple-darwin", "helper": "universal-apple-darwin", "targets": "aarch64-apple-darwin,x86_64-apple-darwin"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

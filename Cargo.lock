@@ -2712,6 +2712,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "linehouse-core",
+ "ogc-kit",
  "serde",
  "serde_json",
  "tauri",
@@ -2719,7 +2720,6 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
- "tauri-plugin-updater",
  "tokio",
  "uuid",
  "zeroize",
@@ -3259,6 +3259,18 @@ dependencies = [
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-foundation",
+]
+
+[[package]]
+name = "ogc-kit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tauri",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tokio",
 ]
 
 [[package]]

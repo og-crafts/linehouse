@@ -1,7 +1,7 @@
 //! Small network tools. They only contact what the person typed in.
 use crate::{err, Result};
 use serde::Serialize;
-use std::{sync::{atomic::{AtomicBool, Ordering}, Arc}, time::{Duration, Instant}};
+use std::{sync::Arc, time::{Duration, Instant}};
 use tokio::net::{TcpStream, UdpSocket};
 
 fn clean(h: &str) -> Result<&str> { let h = h.trim(); if h.is_empty() || h.starts_with('-') || h.chars().any(|c| c.is_whitespace() || c.is_control()) { err("Enter a host name or address.") } else { Ok(h) } }
@@ -19,11 +19,11 @@ pub fn ports(s: &str) -> Result<Vec<u16>> {
     if v.is_empty() { err("Enter ports, such as 22,80,8000-8010.") } else { Ok(v) }
 }
 /// Open TCP ports on one host.
-pub async fn scan(h: &str, list: Vec<u16>, stop: Arc<AtomicBool>, done: impl Fn(usize) + Send) -> Result<Vec<u16>> {
+pub async fn scan(h: &str, list: Vec<u16>, stop: Arc<crate::files::Stop>, done: impl Fn(usize) + Send) -> Result<Vec<u16>> {
     let Some(a) = tokio::net::lookup_host((clean(h)?, 0)).await?.next() else { return err("This name has no address.") };
     let (mut set, mut it, mut open, mut n) = (tokio::task::JoinSet::new(), list.into_iter(), vec![], 0);
     loop {
-        while set.len() < 64 && !stop.load(Ordering::SeqCst) { let Some(p) = it.next() else { break }; set.spawn(async move { (p, matches!(tokio::time::timeout(Duration::from_millis(1500), TcpStream::connect((a.ip(), p))).await, Ok(Ok(_)))) }); }
+        while set.len() < 64 && !stop.stopped() { let Some(p) = it.next() else { break }; set.spawn(async move { (p, matches!(tokio::time::timeout(Duration::from_millis(1500), TcpStream::connect((a.ip(), p))).await, Ok(Ok(_)))) }); }
         match set.join_next().await { Some(Ok((p, yes))) => { if yes { open.push(p) } n += 1; done(n) } Some(Err(_)) => {} None => break }
     }
     open.sort_unstable(); Ok(open)

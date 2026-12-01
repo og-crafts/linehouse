@@ -17,7 +17,7 @@ class Pipe {
       this.owed += m.b.length
       if (this.id && this.owed >= 65536) { void call('term_ack', { id: this.id, n: this.owed }).catch(() => {}); this.owed = 0 }
     })
-    call<string>('net_open', { session, cols: 80, rows: 24, out: ch }).then((id) => { if (this.readyState === 'closed') return void call('term_close', { id }); this.id = id; if (this.owed) { void call('term_ack', { id, n: this.owed }); this.owed = 0 } if (this.readyState !== 'open') { this.readyState = 'open'; this.onopen({}) } }, (e) => this.end(String(e)))
+    call<string>('net_open', { session, cell: '', cols: 80, rows: 24, out: ch }).then((id) => { if (this.readyState === 'closed') return void call('term_close', { id }); this.id = id; if (this.owed) { void call('term_ack', { id, n: this.owed }); this.owed = 0 } if (this.readyState !== 'open') { this.readyState = 'open'; this.onopen({}) } }, (e) => this.end(String(e)))
   }
   send(d: ArrayBuffer | ArrayBufferView) {
     const b = d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice()
